@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { BookOpen, Clock, MapPin, User, Loader, AlertCircle, ArrowLeft, Award, CheckCircle, XCircle } from 'lucide-react';
 import { API } from '../../config/api';
 import { useAuth } from '../../contexts/authState';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 
 const getToken = () => localStorage.getItem('token');
 
@@ -19,7 +20,7 @@ export function StudentDashboard() {
 
   const [userEnrollments, setUserEnrollments] = useState([]);
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async ({ silent = false } = {}) => {
     try {
 
       let targetId = id;
@@ -86,14 +87,21 @@ export function StudentDashboard() {
       }
 
     } catch (error) {
-      console.error('Load dashboard error:', error);
-      toast.error('Failed to load dashboard');
+      if (!silent) {
+        console.error('Load dashboard error:', error);
+        toast.error('Failed to load dashboard');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id, user]);
 
   useEffect(() => { loadDashboard(); }, [loadDashboard]);
+
+  useLiveRefresh(async () => {
+    if (!user?.id) return;
+    await loadDashboard({ silent: true });
+  }, { intervalMs: 15000, enabled: Boolean(user?.id), paused: loading });
 
   if (loading) {
     return (

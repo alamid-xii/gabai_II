@@ -26,6 +26,7 @@ const authHeaders = () => ({
 });
 
 export function formatSectionGradeRange(section) {
+  if (section?.course === 'SHS') return null;
   const hasMin = section?.minGrade !== null && section?.minGrade !== undefined && section?.minGrade !== '';
   const hasMax = section?.maxGrade !== null && section?.maxGrade !== undefined && section?.maxGrade !== '';
   if (!hasMin && !hasMax) return null;
@@ -82,17 +83,18 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
       toast.error('Section code is required');
       return;
     }
-    const minVal = form.minGrade === '' ? null : Number(form.minGrade);
-    const maxVal = form.maxGrade === '' ? null : Number(form.maxGrade);
-    if (minVal !== null && (!Number.isFinite(minVal) || minVal < 0 || minVal > 100)) {
+    const isSHS = form.course === 'SHS';
+    const minVal = isSHS || form.minGrade === '' ? null : Number(form.minGrade);
+    const maxVal = isSHS || form.maxGrade === '' ? null : Number(form.maxGrade);
+    if (!isSHS && minVal !== null && (!Number.isFinite(minVal) || minVal < 0 || minVal > 100)) {
       toast.error('Minimum grade must be between 0 and 100');
       return;
     }
-    if (maxVal !== null && (!Number.isFinite(maxVal) || maxVal < 0 || maxVal > 100)) {
+    if (!isSHS && maxVal !== null && (!Number.isFinite(maxVal) || maxVal < 0 || maxVal > 100)) {
       toast.error('Maximum grade must be between 0 and 100');
       return;
     }
-    if (minVal !== null && maxVal !== null && minVal > maxVal) {
+    if (!isSHS && minVal !== null && maxVal !== null && minVal > maxVal) {
       toast.error('Minimum grade cannot be higher than maximum grade');
       return;
     }
@@ -158,7 +160,7 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Course / Level</label>
-              <select value={form.course} onChange={e => { const nextCourse = e.target.value; set('course', nextCourse); set('yearLevel', nextCourse === 'JHS' ? '7' : '11'); set('strand', ''); }}
+              <select value={form.course} onChange={e => { const nextCourse = e.target.value; set('course', nextCourse); set('yearLevel', nextCourse === 'JHS' ? '7' : '11'); set('strand', ''); if (nextCourse === 'SHS') { set('minGrade', ''); set('maxGrade', ''); } }}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white">
                 {COURSES.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
@@ -225,35 +227,37 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
             </div>
           </div>
 
-          <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-[#001840] uppercase tracking-wider">
-                Placement Grade Range (Optional)
-              </label>
-              <span className="text-[11px] text-gray-500">Flexible guideline</span>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1">Min Average</label>
-                <input type="number" step="0.01" min="0" max="100"
-                  value={form.minGrade}
-                  onChange={e => set('minGrade', e.target.value)}
-                  placeholder="e.g. 75"
-                  className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
+          {form.course === 'JHS' && (
+            <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-[#001840] uppercase tracking-wider">
+                  Placement Grade Range (Optional)
+                </label>
+                <span className="text-[11px] text-gray-500">Flexible guideline</span>
               </div>
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1">Max Average</label>
-                <input type="number" step="0.01" min="0" max="100"
-                  value={form.maxGrade}
-                  onChange={e => set('maxGrade', e.target.value)}
-                  placeholder="e.g. 85"
-                  className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-gray-500 mb-1">Min Average</label>
+                  <input type="number" step="0.01" min="0" max="100"
+                    value={form.minGrade}
+                    onChange={e => set('minGrade', e.target.value)}
+                    placeholder="e.g. 75"
+                    className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-gray-500 mb-1">Max Average</label>
+                  <input type="number" step="0.01" min="0" max="100"
+                    value={form.maxGrade}
+                    onChange={e => set('maxGrade', e.target.value)}
+                    placeholder="e.g. 85"
+                    className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
+                </div>
               </div>
+              <p className="text-[11px] text-gray-500">
+                Used for automatic section assignment on approval. Ranges may overlap across sections.
+              </p>
             </div>
-            <p className="text-[11px] text-gray-500">
-              Used for automatic section assignment on approval. Ranges may overlap across sections.
-            </p>
-          </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Class Adviser</label>

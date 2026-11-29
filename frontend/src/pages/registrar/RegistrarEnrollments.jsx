@@ -1,4 +1,5 @@
 import { usePortalSlot } from '../../hooks/usePortalSlot';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { availableRegistrarStatuses, matchesRegistrarStatus, WORKFLOW_FILTERS } from '../../utils/registrarEnrollmentFilters';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -102,9 +103,9 @@ export function EnrollmentsTab({ onActionSuccess }) {
       .catch(() => {});
   }, []);
 
-  const fetchEnrollments = useCallback(async () => {
+  const fetchEnrollments = useCallback(async ({ silent = false } = {}) => {
     const request = ++enrollmentsRequest.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const params = new URLSearchParams();
       if (levelFilter) params.set('schoolLevel', levelFilter);
@@ -116,11 +117,11 @@ export function EnrollmentsTab({ onActionSuccess }) {
       const data = await res.json();
       if (request !== enrollmentsRequest.current) return;
       setAllEnrollments(Array.isArray(data) ? data : data.enrollments || []);
-      setPage(1);
+      if (!silent) setPage(1);
     } catch (err) {
-      if (request === enrollmentsRequest.current) { setAllEnrollments([]); toast.error(err.message); }
+      if (!silent && request === enrollmentsRequest.current) { setAllEnrollments([]); toast.error(err.message); }
     } finally {
-      if (request === enrollmentsRequest.current) setLoading(false);
+      if (!silent && request === enrollmentsRequest.current) setLoading(false);
     }
   }, [levelFilter, search, yearFilter, typeFilter]);
 
@@ -128,6 +129,11 @@ export function EnrollmentsTab({ onActionSuccess }) {
     const t = setTimeout(fetchEnrollments, 300);
     return () => { clearTimeout(t); enrollmentsRequest.current += 1; };
   }, [fetchEnrollments]);
+
+  useLiveRefresh(() => fetchEnrollments({ silent: true }), {
+    intervalMs: 12000,
+    paused: Boolean(reviewingEnrollment || assigningEnrollment || exporting),
+  });
 
   
 
@@ -193,7 +199,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
       parts.push(new Date().toISOString().slice(0, 10));
       const filename = `${parts.join('_')}.xlsx`;
 
-      const sheetName = `Enrollments ${yearFilter || activeYear || 'All'}`.slice(0, 31);
+      const sheetName = `Enrollments ${yearFilter || activeYear || 'All'}`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Enrollments';
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
       XLSX.writeFile(wb, filename);
       toast.success(`Exported ${enrollments.length} enrollment${enrollments.length !== 1 ? 's' : ''} to ${filename}`);
@@ -258,9 +264,9 @@ export function EnrollmentsTab({ onActionSuccess }) {
         <div className="flex justify-end">{statsPills}</div>
       )}
 
-      {/* Filters Card - Single Horizontal Line */}
+      {/* Filters Card */}
       <div className="bg-white rounded-2xl border border-gray-100 p-2.5 sm:p-3">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Search Input */}
           <div className="relative flex-1 min-w-[200px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />

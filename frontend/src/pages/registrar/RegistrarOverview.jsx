@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { AlertCircle, ArrowRight, CheckCircle2, ClipboardList, Clock, Download, Layers, RefreshCw, Users } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2, ClipboardList, Clock, Download, Layers, Loader2, RefreshCw, Users } from "lucide-react";
 import { BarChart, Bar, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { toast } from "sonner";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { StatusBadge } from "./RegistrarShared";
-import { API, tok } from "./registrarConfig";
+import { API, STATUS_CFG, tok } from "./registrarConfig";
 
 const STATUS_COLORS = { submitted: "#2563eb", pending_exam: "#d97706", verified: "#7c3aed", returned: "#ea580c", approved: "#0d9488", subjects_enrolled: "#4f46e5", enrolled: "#059669", active: "#0891b2", completed: "#64748b", rejected: "#dc2626" };
 const TYPES = { new: "New", old: "Continuing", transferee: "Transferee", returnee: "Returnee" };
@@ -29,8 +31,20 @@ export function OverviewTab({ refreshKey = 0 }) {
   const [filters, setFilters] = useState({ academicYear: "", schoolLevel: "all", enrollmentType: "all" });
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [exportingReport, setExportingReport] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+
+  const silentRefresh = useCallback(async () => {
+    const params = new URLSearchParams(filters);
+    if (!filters.academicYear) params.delete("academicYear");
+    const response = await fetch(`${API}/registrar/dashboard?${params}`, { headers: tok() });
+    if (!response.ok) return;
+    const result = await response.json();
+    setData(result);
+  }, [filters]);
+
+  useLiveRefresh(silentRefresh, { intervalMs: 12000, paused: loading || exportingReport });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,6 +87,100 @@ export function OverviewTab({ refreshKey = 0 }) {
     { label: "Awaiting section", value: summary.awaitingSection, description: "Approved, without a section", icon: Clock, color: "bg-amber-50 text-amber-700", to: enrollmentLink({ status: "awaiting_section" }) },
     { label: "Sections with space", value: summary.availableSections, description: `${summary.availableSlots ?? 0} available slots`, icon: Layers, color: "bg-violet-50 text-violet-700", to: sectionLink },
   ];
+
+  async function handleExportReport() {
+    if (exportingReport || !data?.academicYear) return;
+    setExportingReport(true);
+    try {
+      const params = new URLSearchParams();
+      if (filters.academicYear || data?.academicYear) params.set("academicYear", filters.academicYear || data.academicYear);
+      if (filters.schoolLevel && filters.schoolLevel !== "all") params.set("schoolLevel", filters.schoolLevel);
+      if (filters.enrollmentType && filters.enrollmentType !== "all") params.set("enrollmentType", filters.enrollmentType);
+
+      const [res, XLSX] = await Promise.all([
+        fetch(`${API}/registrar/enrollments?${params}`, { headers: tok() }),
+        import("xlsx"),
+      ]);
+      if (!res.ok) throw new Error("Failed to fetch enrollment records for report");
+      const raw = await res.json();
+      const records = Array.isArray(raw) ? raw : (raw.enrollments || []);
+
+      const wb = XLSX.utils.book_new();
+      const yearLabel = filters.academicYear || data?.academicYear || "Current";
+
+      // Sheet 1: Executive Summary + Grade & Status Breakdown
+      const summaryRows = [
+        { Metric: "School Year", Value: yearLabel },
+        { Metric: "School Level / Class", Value: LEVELS[filters.schoolLevel] || filters.schoolLevel },
+        { Metric: "Enrollment Type", Value: filters.enrollmentType === "all" ? "All enrollment types" : (TYPES[filters.enrollmentType] || filters.enrollmentType) },
+        { Metric: "Generated On", Value: new Date().toLocaleString("en-PH") },
+        { Metric: "", Value: "" },
+        { Metric: "Enrolled Students", Value: summary.enrolled ?? 0 },
+        { Metric: "Needs Review", Value: summary.needsReview ?? 0 },
+        { Metric: "Awaiting Section", Value: summary.awaitingSection ?? 0 },
+        { Metric: "Sections with Space", Value: summary.availableSections ?? 0 },
+        { Metric: "Available Slots", Value: summary.availableSlots ?? 0 },
+        { Metric: "", Value: "" },
+        { Metric: "--- Enrollment by Grade Level ---", Value: "" },
+        ...gradeData.map((g) => ({ Metric: g.grade, Value: g.enrolled })),
+        { Metric: "", Value: "" },
+        { Metric: "--- Application Status Distribution ---", Value: "" },
+        ...statusData.map((s) => ({ Metric: s.label, Value: s.count })),
+      ];
+      const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+      summarySheet["!cols"] = [{ wch: 36 }, { wch: 24 }];
+      XLSX.utils.book_append_sheet(wb, summarySheet, "Summary");
+
+      // Sheet 2: Section Capacity
+      const sectionRows = (data?.sections || []).map((sec, idx) => ({
+        "#": idx + 1,
+        "Section Code": sec.code || "",
+        "Level": sec.course || "",
+        "Grade": sec.yearLevel ? `Grade ${sec.yearLevel}` : "",
+        "Track / Strand": sec.strand || (sec.course === "JHS" ? "Regular" : ""),
+        "Enrolled": sec.enrolled ?? 0,
+        "Capacity": sec.capacity ?? 0,
+        "Available Slots": sec.available ?? 0,
+      }));
+      if (sectionRows.length > 0) {
+        const secSheet = XLSX.utils.json_to_sheet(sectionRows);
+        secSheet["!cols"] = [{ wch: 4 }, { wch: 16 }, { wch: 8 }, { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 14 }];
+        XLSX.utils.book_append_sheet(wb, secSheet, "Section Capacity");
+      }
+
+      // Sheet 3: Full Enrollment Records
+      const enrollmentRows = records.map((e, idx) => ({
+        "#": idx + 1,
+        "Student Name": `${e.firstName || ""} ${e.familyName || ""}`.trim() || e.user_name || "",
+        "Student No.": e.studentNumber || "",
+        "LRN": e.lrn || "",
+        "Education Level": e.educationLevel || "",
+        "Grade Level": e.gradeLevel || "",
+        "Program / Strand": e.educationLevel === "JHS"
+          ? ((e.strand === "SSC" || e.sscClass === "SSC" || (!e.sscClass && Number(e.sscApplied) === 1 && e.sscResult !== "failed")) ? "SSC" : "Regular")
+          : (e.course || e.strand || ""),
+        "Section": e.sectionName || "",
+        "Enrollment Type": TYPES[e.enrollmentType] || e.enrollmentType || "",
+        "Status": STATUS_CFG[e.status]?.label || e.status || "",
+        "Life Status": e.lifeStatus || "Active",
+        "Academic Year": e.academicYear || "",
+        "Email": e.user_email || "",
+        "Date Submitted": e.createdAt ? new Date(e.createdAt).toLocaleDateString("en-PH") : "",
+      }));
+      const enrollSheet = XLSX.utils.json_to_sheet(enrollmentRows.length ? enrollmentRows : [{ Message: "No enrollment records for selected filters" }]);
+      enrollSheet["!cols"] = [{ wch: 4 }, { wch: 24 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 24 }, { wch: 14 }];
+      XLSX.utils.book_append_sheet(wb, enrollSheet, "Enrollments");
+
+      const safeYear = String(yearLabel).replace(/[^a-zA-Z0-9_-]/g, "");
+      const filename = `EMC_Enrollment_Report_${safeYear}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, filename);
+      toast.success(`Enrollment report downloaded (${records.length} record${records.length === 1 ? "" : "s"})`);
+    } catch (err) {
+      toast.error(err.message || "Failed to generate enrollment report");
+    } finally {
+      setExportingReport(false);
+    }
+  }
 
   return <div className="space-y-6">
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -134,12 +242,36 @@ export function OverviewTab({ refreshKey = 0 }) {
       </div>
 
       <Panel title="Quick actions">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 p-4">{[
-          { label: "Review applications", sub: "Open the review queue", icon: ClipboardList, to: enrollmentLink({ status: "needs_review" }) },
-          { label: "Manage enrollment", sub: "Browse application records", icon: Users, to: enrollmentLink() },
-          { label: "Manage sections", sub: "Check assignments and capacity", icon: Layers, to: sectionLink },
-          { label: "Export enrollment report", sub: "Use Export Excel on Enrollments", icon: Download, to: enrollmentLink() },
-        ].map((action) => { const { label, sub, icon: Icon, to } = action; return <DashboardLink enabled={Boolean(data?.academicYear)} key={label} to={to} className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 hover:bg-gray-50"><Icon size={19} className="text-[#102A71] shrink-0" /><span><span className="block text-sm font-medium text-[#001840]">{label}</span><span className="block text-xs text-gray-500 mt-1">{sub}</span></span></DashboardLink>; })}</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 p-4">
+          {[
+            { label: "Review applications", sub: "Open the review queue", icon: ClipboardList, to: enrollmentLink({ status: "needs_review" }) },
+            { label: "Manage enrollment", sub: "Browse application records", icon: Users, to: enrollmentLink() },
+            { label: "Manage sections", sub: "Check assignments and capacity", icon: Layers, to: sectionLink },
+          ].map((action) => {
+            const { label, sub, icon: Icon, to } = action;
+            return (
+              <DashboardLink enabled={Boolean(data?.academicYear)} key={label} to={to} className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 hover:bg-gray-50">
+                <Icon size={19} className="text-[#102A71] shrink-0" />
+                <span>
+                  <span className="block text-sm font-medium text-[#001840]">{label}</span>
+                  <span className="block text-xs text-gray-500 mt-1">{sub}</span>
+                </span>
+              </DashboardLink>
+            );
+          })}
+          <button
+            type="button"
+            disabled={!data?.academicYear || exportingReport}
+            onClick={handleExportReport}
+            className="flex items-center gap-3 rounded-xl border border-gray-100 p-3 text-left hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {exportingReport ? <Loader2 size={19} className="text-[#102A71] shrink-0 animate-spin" /> : <Download size={19} className="text-[#102A71] shrink-0" />}
+            <span>
+              <span className="block text-sm font-medium text-[#001840]">{exportingReport ? "Generating report..." : "Export enrollment report"}</span>
+              <span className="block text-xs text-gray-500 mt-1">Download Excel summary &amp; roster</span>
+            </span>
+          </button>
+        </div>
       </Panel>
     </>}
   </div>;

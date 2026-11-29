@@ -74,9 +74,19 @@ const hasGradeRange = section =>
 const parseBound = (value, fallback) =>
   value !== null && value !== undefined && value !== '' ? Number(value) : fallback;
 
-export function selectBestSectionForStudent(candidates, generalAverage = null) {
+export function selectBestSectionForStudent(candidates, generalAverage = null, options = {}) {
   const available = candidates.filter(({ section, count }) => count < Number(section.capacity));
   if (!available.length) return null;
+
+  // SHS uses balanced random assignment across the least-filled compatible strand sections (no grade brackets).
+  if (options.educationLevel === 'SHS') {
+    const minCount = Math.min(...available.map(item => item.count));
+    const leastFilled = available.filter(item => item.count === minCount);
+    const rng = typeof options.random === 'function' ? options.random : Math.random;
+    const rawIndex = Math.floor(rng() * leastFilled.length);
+    const index = Math.min(Math.max(rawIndex, 0), leastFilled.length - 1);
+    return { ...leastFilled[index], placementMode: 'balanced_random' };
+  }
 
   const avg = generalAverage !== null && generalAverage !== undefined && Number.isFinite(Number(generalAverage))
     ? Number(generalAverage)
@@ -150,8 +160,12 @@ export async function autoAssignSection(enrollmentId) {
         const count = await sectionCount(query, section.id);
         candidates.push({ section, count });
       }
-      const generalAverage = await resolveStudentGeneralAverage(query, enrollment);
-      const chosen = selectBestSectionForStudent(candidates, generalAverage);
+      const generalAverage = enrollment.educationLevel === 'SHS'
+        ? null
+        : await resolveStudentGeneralAverage(query, enrollment);
+      const chosen = selectBestSectionForStudent(candidates, generalAverage, {
+        educationLevel: enrollment.educationLevel,
+      });
       if (chosen) {
         const { section, count, placementMode } = chosen;
         await query("UPDATE enrollment_records SET sectionId = ?, sectionName = ?, status = 'enrolled', updatedAt = NOW() WHERE id = ?", { replacements: [section.id, section.code, enrollmentId] });

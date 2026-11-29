@@ -74,8 +74,8 @@ export const createSection = async (req, res) => {
       schedule: schedule || null,
       room: room || null,
       capacity: capacity || 40,
-      minGrade: normalizeGradeBound(req.body.minGrade),
-      maxGrade: normalizeGradeBound(req.body.maxGrade),
+      minGrade: course === 'SHS' ? null : normalizeGradeBound(req.body.minGrade),
+      maxGrade: course === 'SHS' ? null : normalizeGradeBound(req.body.maxGrade),
       isActive: true
     });
 
@@ -108,8 +108,14 @@ export const updateSection = async (req, res) => {
     if (room !== undefined)       updateData.room = room || null;
     if (capacity !== undefined)   updateData.capacity = Number(capacity);
     if (teacherId !== undefined)  updateData.teacherId = teacherId || null;
-    if (minGrade !== undefined)   updateData.minGrade = normalizeGradeBound(minGrade);
-    if (maxGrade !== undefined)   updateData.maxGrade = normalizeGradeBound(maxGrade);
+    const effectiveCourse = updateData.course ?? section.course;
+    if (effectiveCourse === 'SHS') {
+      updateData.minGrade = null;
+      updateData.maxGrade = null;
+    } else {
+      if (minGrade !== undefined)   updateData.minGrade = normalizeGradeBound(minGrade);
+      if (maxGrade !== undefined)   updateData.maxGrade = normalizeGradeBound(maxGrade);
+    }
 
     if (teacherId !== undefined && teacherId) {
       const teacher = await User.findOne({ where: { id: Number(teacherId), role: 'teacher', isActive: true } });

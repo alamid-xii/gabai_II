@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Calendar, CheckCircle2, RefreshCw, Search, FileText, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { SSCResultModal } from "./RegistrarShared";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { API, tok } from "./registrarConfig";
 
 function ReportCardViewer({ student, onClose }) {
@@ -62,7 +63,7 @@ export function SSCBulkTab() {
   const [viewing, setViewing] = useState(null);
   const [loadError, setLoadError] = useState('');
 
-  const loadStudents = useCallback(async () => {
+  const loadStudents = useCallback(async ({ silent = false } = {}) => {
     try {
       const res = await fetch(
         `${API}/registrar/enrollments?status=all&educationLevel=JHS`,
@@ -70,7 +71,7 @@ export function SSCBulkTab() {
       );
       const data = await res.json().catch(() => null);
       if (res.status === 401) {
-        clearSession();
+        if (!silent) clearSession();
         throw new Error('Your session has expired. Please sign in again.');
       }
       if (!res.ok) throw new Error(data?.error || data?.message || `Could not load applicants (HTTP ${res.status}).`);
@@ -84,17 +85,24 @@ export function SSCBulkTab() {
       setLoadError('');
       setSelected(previous => new Set([...previous].filter(id => sscPending.some(student => student.id === id))));
     } catch (error) {
-      const message = error instanceof TypeError ? 'Could not reach the server. Check that the backend is running, then retry.' : error.message;
-      setLoadError(message);
-      toast.error(message);
+      if (!silent) {
+        const message = error instanceof TypeError ? 'Could not reach the server. Check that the backend is running, then retry.' : error.message;
+        setLoadError(message);
+        toast.error(message);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [clearSession]);
 
   // Initial API load; state updates occur after the asynchronous request completes.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { loadStudents(); }, [loadStudents]);
+
+  useLiveRefresh(() => loadStudents({ silent: true }), {
+    intervalMs: 12000,
+    paused: Boolean(recording || viewing || submitting),
+  });
 
   function refreshStudents() {
     setLoading(true);

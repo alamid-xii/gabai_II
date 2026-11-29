@@ -23,6 +23,7 @@ import { Badge } from "../../components/ui/badge";
 import { AcademicSetup } from "../../components/admin/AcademicSetup";
 import { SectionManagement } from "./SectionManagement";
 import { useAuth } from "../../contexts/authState";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { Navbar } from "../../components/Navbar";
 import { API } from "../../config/api";
 
@@ -101,6 +102,12 @@ export function AdminDashboard({ initialTab = "dashboard" }) {
     }
     fetchDashboardData();
   }, [authLoading, isLoggedIn, user, navigate, fetchDashboardData]);
+
+  useLiveRefresh(fetchDashboardData, {
+    intervalMs: 15000,
+    enabled: !authLoading && isLoggedIn && user?.role === 'admin',
+    paused: Boolean(editingFAQ || showFAQForm),
+  });
 
 
 

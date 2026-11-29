@@ -55,6 +55,7 @@ import registrarRoutes from "./registrarRoutes.js";
 import subjectSelectionRoutes from "./subjectSelectionRoutes.js";
 import sectionRoutes from "./sectionRoutes.js";
 import teacherRoutes from "./teacherRoutes.js";
+import { searchPhLocations } from "../services/phLocationsService.js";
 import {
   getPrograms, getSubjects, createSubject, updateSubject, deleteSubject,
   getSections, createSection, updateSection, deleteSection,
@@ -95,6 +96,17 @@ router.post("/api/chat/message", chatLimiter, sendMessage);
 router.post("/api/chat/feedback", chatLimiter, rateFeedback);
 
 // Public stats & settings API
+router.get("/api/locations/search", (req, res) => {
+  try {
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    const limit = Number(req.query.limit) || 15;
+    const excludeBarangays = req.query.citiesOnly === "1";
+    res.json({ results: searchPhLocations(q, limit, { excludeBarangays }) });
+  } catch (error) {
+    console.error("Location search error:", error.message);
+    res.json({ results: [] });
+  }
+});
 router.get("/api/public-stats", getPublicStats);
 router.get("/api/admission-settings", getAdmissionSettings);
 router.put("/api/admin/admission-settings", requireAdmin, updateAdmissionSettings);

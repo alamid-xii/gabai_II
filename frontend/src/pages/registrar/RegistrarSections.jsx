@@ -1,4 +1,5 @@
 import { usePortalSlot } from '../../hooks/usePortalSlot';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router";
@@ -62,16 +63,16 @@ export function SectionsTab() {
         { value: 'HUMSS',   label: 'HUMSS (SHS)' },
       ];
 
-  const loadSections = useCallback(() => {
-    setLoading(true);
-    fetch(`${API}/admin/sections`, { headers: tok() })
+  const loadSections = useCallback(({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    return fetch(`${API}/admin/sections`, { headers: tok() })
       .then(r => r.ok ? r.json() : Promise.reject('Failed'))
       .then(d => {
         setSections(Array.isArray(d) ? d : d.sections || []);
-        setPage(1);
+        if (!silent) setPage(1);
       })
-      .catch(err => toast.error(typeof err === 'string' ? err : 'Failed to load sections'))
-      .finally(() => setLoading(false));
+      .catch(err => { if (!silent) toast.error(typeof err === 'string' ? err : 'Failed to load sections'); })
+      .finally(() => { if (!silent) setLoading(false); });
   }, []);
 
   useEffect(() => {
@@ -86,6 +87,11 @@ export function SectionsTab() {
         }
       }).catch(() => {});
   }, [loadSections]);
+
+  useLiveRefresh(() => loadSections({ silent: true }), {
+    intervalMs: 12000,
+    paused: Boolean(formModal || activeSection || exporting),
+  });
 
   
 
@@ -211,7 +217,7 @@ export function SectionsTab() {
       parts.push(new Date().toISOString().slice(0, 10));
       const filename = `${parts.join('_')}.xlsx`;
 
-      const sheetName = `Sections ${schoolYearFilter || 'All'}`.slice(0, 31);
+      const sheetName = `Sections ${schoolYearFilter || 'All'}`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Sections';
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
       XLSX.writeFile(wb, filename);
       toast.success(`Exported ${filteredSections.length} section${filteredSections.length !== 1 ? 's' : ''} to ${filename}`);
@@ -605,8 +611,8 @@ function SectionDetailView({ section, onBack }) {
   const [exporting, setExporting] = useState(false);
   const [showSubjects, setShowSubjects] = useState(true);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`${API}/admin/sections/${section.id}/students`, { headers: tok() });
       if (!res.ok) throw new Error('Failed to load section students');
@@ -616,17 +622,22 @@ function SectionDetailView({ section, onBack }) {
         students: Array.isArray(d) ? d : (d.students || []),
         subjects: d.subjects || [],
       });
-      setPage(1);
+      if (!silent) setPage(1);
     } catch (err) {
-      toast.error(err.message || 'Error loading section details');
+      if (!silent) toast.error(err.message || 'Error loading section details');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [section]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useLiveRefresh(() => loadData({ silent: true }), {
+    intervalMs: 12000,
+    paused: exporting,
+  });
 
   const sec = data.section || section;
   const allStudents = data.students || [];
@@ -677,8 +688,10 @@ function SectionDetailView({ section, onBack }) {
       }));
       const ws = XLSX.utils.json_to_sheet(rows);
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, `${sec.code}_Students`.slice(0, 31));
-      XLSX.writeFile(wb, `EMC_${sec.code}_Students_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const safeSheet = `${sec.code || 'Section'}_Students`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Students';
+      XLSX.utils.book_append_sheet(wb, ws, safeSheet);
+      const safeFile = String(sec.code || 'Section').replace(/[^a-zA-Z0-9_-]/g, '_');
+      XLSX.writeFile(wb, `EMC_${safeFile}_Students_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success(`Exported ${rows.length} students to Excel`);
     } catch (err) {
       toast.error('Export failed: ' + err.message);
@@ -979,15 +992,6 @@ function SectionDetailView({ section, onBack }) {
           </>
         )}
       </div>
-
-      {formModal && (
-        <SectionFormModal
-          section={formModal === 'create' ? null : formModal}
-          apiBase="/registrar/sections"
-          onClose={() => setFormModal(null)}
-          onSaved={() => { setFormModal(null); loadSections(); }}
-        />
-      )}
     </div>
   );
 }

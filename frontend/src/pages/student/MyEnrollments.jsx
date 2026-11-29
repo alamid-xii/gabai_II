@@ -9,6 +9,7 @@ import {
   UserX, ArrowRightLeft, RotateCcw, FlaskConical, Loader2
 } from 'lucide-react';
 import { API } from '../../config/api';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 
 const tok = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' });
 
@@ -59,6 +60,13 @@ export function MyEnrollments() {
     }).catch(err => toast.error(err.message))
       .finally(() => setLoading(false));
   }, []);
+
+  useLiveRefresh(async () => {
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    if (!user?.id) return;
+    const data = await getUserEnrollments(user.id);
+    if (Array.isArray(data)) setEnrollments(data);
+  }, { intervalMs: 12000, paused: Boolean(deleting || deleteConfirm) });
 
   const handleDownloadPDF = async (id) => {
     try {

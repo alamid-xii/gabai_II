@@ -250,6 +250,7 @@ function PhAutocompleteInput({
   suggestions = [],
   onSelectSuggestion,
   preserveStreetPrefix = false,
+  remoteSearch = false,
   error,
   maxLength = 200,
   placeholder,
@@ -257,9 +258,10 @@ function PhAutocompleteInput({
 }) {
   const [open, setOpen] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(0);
+  const [remoteMatches, setRemoteMatches] = useState([]);
   const containerRef = useRef(null);
 
-  // Extract search query (if preserveStreetPrefix is enabled and user typed "Purok 2, anilao", search on "anilao")
+  // Extract search query (e.g. "Purok 2, anilao" or "Brgy. Morales, South Cotabato" -> preserve prefix and match city/location)
   const { prefix, query } = useMemo(() => {
     const raw = String(value || "");
     if (preserveStreetPrefix && raw.includes(",")) {
@@ -268,8 +270,8 @@ function PhAutocompleteInput({
       const restPart = raw.slice(firstComma + 1).trim();
       if (
         candidatePrefix &&
-        /^(purok|sitio|blk|block|lot|phase|zone|street|st\.?|#|\d)/i.test(candidatePrefix) &&
-        !candidatePrefix.toLowerCase().startsWith("brgy")
+        restPart &&
+        /^(brgy\.?|barangay|purok|sitio|blk|block|lot|phase|zone|street|st\.?|#|\d)/i.test(candidatePrefix)
       ) {
         return { prefix: candidatePrefix, query: restPart };
       }
@@ -277,15 +279,43 @@ function PhAutocompleteInput({
     return { prefix: "", query: raw.trim() };
   }, [value, preserveStreetPrefix]);
 
+  const hasCustomBrgyPrefix = Boolean(prefix && /^(brgy\.?|barangay)/i.test(prefix));
+
+  // Debounced nationwide PH barangay/city search via backend PSGC index
+  useEffect(() => {
+    if (!remoteSearch || !open) return;
+    const cleaned = query.replace(/^brgy\.?\s*/i, "").replace(/^barangay\s+/i, "").trim();
+    if (cleaned.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({ q: cleaned, limit: "15" });
+      if (hasCustomBrgyPrefix) params.set("citiesOnly", "1");
+      fetch(`${API}/locations/search?${params}`, { signal: controller.signal })
+        .then((res) => (res.ok ? res.json() : { results: [] }))
+        .then((data) => {
+          if (!controller.signal.aborted && Array.isArray(data?.results)) {
+            setRemoteMatches(data.results);
+          }
+        })
+        .catch(() => {});
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [remoteSearch, open, query, hasCustomBrgyPrefix]);
+
   const matches = useMemo(() => {
     const q = query.toLowerCase().replace(/^brgy\.?\s*/i, "").trim();
-    if (!q) return suggestions.slice(0, 8);
+    if (!q) return suggestions.slice(0, 12);
     const normalize = (item) => (typeof item === "string" ? item : item.name);
     const exactOrStarts = [];
     const contains = [];
     for (const item of suggestions) {
       const label = normalize(item);
       const lower = label.toLowerCase();
+      // If user already typed a custom "Brgy. X," prefix, only match city/municipality entries (avoid duplicating Brgy.)
+      if (hasCustomBrgyPrefix && lower.startsWith("brgy")) continue;
       const cleanBrgy = lower.replace(/^brgy\.?\s*/i, "");
       if (lower === q) continue;
       if (cleanBrgy.startsWith(q) || lower.startsWith(q)) {
@@ -293,10 +323,21 @@ function PhAutocompleteInput({
       } else if (lower.includes(q)) {
         contains.push(item);
       }
-      if (exactOrStarts.length + contains.length >= 12) break;
+      if (exactOrStarts.length + contains.length >= 20) break;
     }
-    return [...exactOrStarts, ...contains].slice(0, 8);
-  }, [query, suggestions]);
+    const localList = [...exactOrStarts, ...contains];
+    if (!remoteSearch || !remoteMatches.length) return localList.slice(0, 15);
+    const seen = new Set(localList.map((item) => normalize(item).toLowerCase()));
+    const merged = [...localList];
+    for (const remoteItem of remoteMatches) {
+      const key = String(remoteItem).toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(remoteItem);
+      }
+    }
+    return merged.slice(0, 15);
+  }, [query, hasCustomBrgyPrefix, suggestions, remoteSearch, remoteMatches]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -1174,8 +1215,10 @@ export function HSEnrollmentForm({ enrollmentId: propId, readOnly = false }) {
               <PhAutocompleteInput
                 error={errors.placeOfBirth}
                 value={form.placeOfBirth}
-                placeholder="e.g. Bongabong, Oriental Mindoro"
+                placeholder="e.g. Brgy. Bagong Bayan II, Bongabong, Oriental Mindoro"
                 suggestions={PH_BIRTHPLACE_SUGGESTIONS}
+                preserveStreetPrefix
+                remoteSearch
                 maxLength={200}
                 onChange={val => set("placeOfBirth", val)}
               />
@@ -1197,6 +1240,7 @@ export function HSEnrollmentForm({ enrollmentId: propId, readOnly = false }) {
                       placeholder="e.g. Brgy. Bagong Bayan II, Bongabong, Oriental Mindoro"
                       suggestions={PH_ADDRESS_SUGGESTIONS}
                       preserveStreetPrefix
+                      remoteSearch
                       onChange={val => set('guardianAddress', val)}
                     />
                   </F>
@@ -1211,6 +1255,7 @@ export function HSEnrollmentForm({ enrollmentId: propId, readOnly = false }) {
                       placeholder="e.g. Brgy. Bagong Bayan II, Bongabong, Oriental Mindoro"
                       suggestions={PH_ADDRESS_SUGGESTIONS}
                       preserveStreetPrefix
+                      remoteSearch
                       onChange={val => set('parentsAddress', val)}
                     />
                   </F>

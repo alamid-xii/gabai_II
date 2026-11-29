@@ -136,3 +136,20 @@ test('selectBestSectionForStudent prioritizes exact grade range, narrowest overl
   assert.equal(nearestPick.section.code, '7-B');
   assert.equal(nearestPick.placementMode, 'fallback_nearest');
 });
+
+test('selectBestSectionForStudent uses balanced random assignment for SHS and ignores grade brackets', () => {
+  const candidates = [
+    { section: { id: 1, code: 'STEM-11A', capacity: 40, minGrade: 90, maxGrade: 100 }, count: 12 },
+    { section: { id: 2, code: 'STEM-11B', capacity: 40, minGrade: 75, maxGrade: 85 }, count: 10 },
+    { section: { id: 3, code: 'STEM-11C', capacity: 40, minGrade: null, maxGrade: null }, count: 10 },
+  ];
+
+  // Even with a 98 average, SHS ignores minGrade/maxGrade and picks randomly among the least-filled sections (11B & 11C, count=10)
+  const firstPick = selectBestSectionForStudent(candidates, 98, { educationLevel: 'SHS', random: () => 0.1 });
+  assert.equal(firstPick.section.code, 'STEM-11B');
+  assert.equal(firstPick.placementMode, 'balanced_random');
+
+  const secondPick = selectBestSectionForStudent(candidates, 98, { educationLevel: 'SHS', random: () => 0.9 });
+  assert.equal(secondPick.section.code, 'STEM-11C');
+  assert.equal(secondPick.placementMode, 'balanced_random');
+});

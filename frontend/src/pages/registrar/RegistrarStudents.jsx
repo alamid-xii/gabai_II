@@ -1,4 +1,5 @@
 import { usePortalSlot } from '../../hooks/usePortalSlot';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -146,8 +147,8 @@ export function StudentsTab() {
       }).catch(() => { });
   }, []);
 
-  const fetchStudents = useCallback(async () => {
-    setLoading(true);
+  const fetchStudents = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const params = new URLSearchParams();
       if (levelFilter) params.set('educationLevel', levelFilter);
@@ -160,11 +161,11 @@ export function StudentsTab() {
       if (!res.ok) throw new Error('Failed to fetch students');
       const data = await res.json();
       setAllStudents(Array.isArray(data) ? data : []);
-      setPage(1);
+      if (!silent) setPage(1);
     } catch (err) {
-      toast.error(err.message);
+      if (!silent) toast.error(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [levelFilter, gradeFilter, programFilter, sectionFilter, search, yearFilter]);
 
@@ -172,6 +173,11 @@ export function StudentsTab() {
     const t = setTimeout(fetchStudents, 300);
     return () => clearTimeout(t);
   }, [fetchStudents]);
+
+  useLiveRefresh(() => fetchStudents({ silent: true }), {
+    intervalMs: 12000,
+    paused: Boolean(selectedStudent || editingIdStudent || exporting),
+  });
 
   // Split into Active vs Archived (Dropped / Transferred Out)
   const activeStudents = useMemo(
@@ -235,8 +241,8 @@ export function StudentsTab() {
       ];
 
       const wb = XLSX.utils.book_new();
-      const sheetName = `${viewMode === 'archived' ? 'Archived' : 'Students'} ${yearFilter || activeYear || 'All'}`;
-      XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+      const sheetName = `${viewMode === 'archived' ? 'Archived' : 'Students'} ${yearFilter || activeYear || 'All'}`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Students';
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
 
       const parts = [viewMode === 'archived' ? 'EMC_Archived_Students' : 'EMC_Students'];
       if (yearFilter === 'all') {

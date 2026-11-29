@@ -37,6 +37,7 @@
     "nodemailer": "^8.0.7",
     "openai": "^6.29.0",
     "pdfkit": "^0.18.0",
+    "philippine-location-json-for-geer": "^1.1.11",
     "sequelize": "^6.37.3"
   }
 }

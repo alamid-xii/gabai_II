@@ -73,7 +73,7 @@ export const NEIGHBORING_BARANGAYS = [
   "Brgy. Conrazon, Bansud, Oriental Mindoro",
   "Brgy. Malo, Bansud, Oriental Mindoro",
   "Brgy. Pag-asa, Bansud, Oriental Mindoro",
-  "Brgy.Proper Bansud, Bansud, Oriental Mindoro",
+  "Brgy. Proper Bansud, Bansud, Oriental Mindoro",
   "Brgy. Rosacara, Bansud, Oriental Mindoro",
   "Brgy. Salcedo, Bansud, Oriental Mindoro",
   "Brgy. Sumagui, Bansud, Oriental Mindoro",
@@ -261,10 +261,11 @@ export const PH_ADDRESS_SUGGESTIONS = [
   ...PH_CITIES_AND_PROVINCES,
 ];
 
-// Place of birth suggestions (Municipality/City + Province in the Philippines, plus Bongabong barangays)
+// Place of birth suggestions (Bongabong & neighboring Oriental Mindoro barangays first, then municipalities & PH cities/provinces)
 export const PH_BIRTHPLACE_SUGGESTIONS = [
-  ...ORIENTAL_MINDORO_MUNICIPALITIES,
   ...BONGABONG_BARANGAYS.map((brgy) => `Brgy. ${brgy}, Bongabong, Oriental Mindoro`),
+  ...NEIGHBORING_BARANGAYS,
+  ...ORIENTAL_MINDORO_MUNICIPALITIES,
   ...PH_CITIES_AND_PROVINCES,
 ];
 
