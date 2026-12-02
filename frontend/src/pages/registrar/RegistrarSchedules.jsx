@@ -44,7 +44,7 @@ const DAY_HEADERS = [
 ];
 
 // Official Eastern Mindoro College Classroom Schedule Time Blocks
-// Grade 7–9 default: Health Break at 8:30 - 8:45am
+// Grade 7 & 9 default: Health Break at 8:30 - 8:45am
 const EMC_TIME_BLOCKS_EARLY_BREAK = [
   { id: "p1", label: "7:30 - 8:30am", startTime: "7:30 AM", endTime: "8:30 AM", type: "academic" },
   { id: "hb", label: "8:30 - 8:45am", startTime: "8:30 AM", endTime: "8:45 AM", type: "health_break", breakTitle: "Health Break" },
@@ -59,7 +59,7 @@ const EMC_TIME_BLOCKS_EARLY_BREAK = [
   { id: "p9", label: "4:30 - 5:30pm", startTime: "4:30 PM", endTime: "5:30 PM", type: "academic" }
 ];
 
-// Grade 10+ default: Health Break at 9:30 - 9:45am
+// Grade 8, 10+ default: Health Break at 9:30 - 9:45am
 const EMC_TIME_BLOCKS_LATE_BREAK = [
   { id: "p1", label: "7:30 - 8:30am", startTime: "7:30 AM", endTime: "8:30 AM", type: "academic" },
   { id: "p2", label: "8:30 - 9:30am", startTime: "8:30 AM", endTime: "9:30 AM", type: "academic" },
@@ -88,7 +88,7 @@ const isEarlyHealthBreakSection = (sectionObj, sectionSchedules = []) => {
   if (hasEarly && !hasLate) return true;
 
   const gradeNum = String(sectionObj?.yearLevel || '').replace(/\D/g, '');
-  return ['7', '8', '9'].includes(gradeNum);
+  return ['7', '9'].includes(gradeNum);
 };
 
 const getEmcTimeBlocks = (sectionObj, sectionSchedules = []) =>
