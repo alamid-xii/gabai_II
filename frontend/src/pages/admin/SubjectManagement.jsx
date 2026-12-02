@@ -64,7 +64,7 @@ function formatJhsClassType(strand) {
   return 'All JHS';
 }
 
-function SubjectFormModal({ level, subject, schoolYear, onClose, onSaved }) {
+function SubjectFormModal({ level, subject, schoolYear, existingSubjects, onClose, onSaved }) {
   const isEdit = Boolean(subject);
   const isSHS = level === 'SHS';
 
@@ -91,6 +91,35 @@ function SubjectFormModal({ level, subject, schoolYear, onClose, onSaved }) {
 
   const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
+  const sameScopeSubjects = useMemo(() => {
+    const targetGrade = Number(form.gradeLevel);
+    const targetYear = String(schoolYear || '').trim();
+    return (existingSubjects || []).filter(item => {
+      if (item.isActive === false || Number(item.isActive) === 0) return false;
+      if (isEdit && Number(item.id) === Number(subject.id)) return false;
+      if (item.programCode !== level) return false;
+      if (Number(item.gradeLevel) !== targetGrade) return false;
+      const itemYear = String(item.schoolYear || '').trim();
+      if (targetYear && itemYear && itemYear !== targetYear) return false;
+      if (isSHS) {
+        const itemTrack = String(item.track || SHS_TRACK).trim();
+        if (itemTrack !== SHS_TRACK) return false;
+        if (String(item.semester || '') !== String(form.semester || '')) return false;
+      }
+      return true;
+    });
+  }, [existingSubjects, isEdit, subject, level, isSHS, form.gradeLevel, form.semester, schoolYear]);
+
+  const normalizedCode = form.code.trim().toLowerCase();
+  const normalizedName = form.name.trim().toLowerCase();
+
+  const codeConflict = normalizedCode
+    ? sameScopeSubjects.find(item => String(item.code || '').trim().toLowerCase() === normalizedCode)
+    : null;
+  const nameConflict = normalizedName
+    ? sameScopeSubjects.find(item => String(item.name || item.description || '').trim().toLowerCase() === normalizedName)
+    : null;
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (!form.code.trim()) {
@@ -99,6 +128,14 @@ function SubjectFormModal({ level, subject, schoolYear, onClose, onSaved }) {
     }
     if (!form.name.trim()) {
       toast.error('Subject name is required.');
+      return;
+    }
+    if (codeConflict) {
+      toast.error(`Subject code "${form.code.trim()}" already exists for Grade ${form.gradeLevel}${isSHS ? ` (${formatTrimesterLabel(form.semester)})` : ''}.`);
+      return;
+    }
+    if (nameConflict) {
+      toast.error(`Subject "${form.name.trim()}" already exists for Grade ${form.gradeLevel}${isSHS ? ` (${formatTrimesterLabel(form.semester)})` : ''}.`);
       return;
     }
 
@@ -251,8 +288,18 @@ function SubjectFormModal({ level, subject, schoolYear, onClose, onSaved }) {
               value={form.code}
               onChange={e => set('code', e.target.value.toUpperCase())}
               placeholder={isSHS ? 'e.g. GENMATH11' : 'e.g. MATH7'}
-              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]"
+              className={`w-full border rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 ${
+                codeConflict
+                  ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                  : 'border-gray-200 focus:ring-[#001840]/20 focus:border-[#001840]'
+              }`}
             />
+            {codeConflict && (
+              <p className="text-xs text-red-600 mt-1">
+                Subject code &quot;{form.code.trim()}&quot; already exists for Grade {form.gradeLevel}
+                {isSHS ? ` (${formatTrimesterLabel(form.semester)})` : ''}.
+              </p>
+            )}
           </div>
 
           <div>
@@ -266,8 +313,18 @@ function SubjectFormModal({ level, subject, schoolYear, onClose, onSaved }) {
               value={form.name}
               onChange={e => set('name', e.target.value)}
               placeholder={isSHS ? 'e.g. General Mathematics' : 'e.g. Mathematics 7'}
-              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]"
+              className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
+                nameConflict
+                  ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                  : 'border-gray-200 focus:ring-[#001840]/20 focus:border-[#001840]'
+              }`}
             />
+            {nameConflict && (
+              <p className="text-xs text-red-600 mt-1">
+                Already configured as {nameConflict.code} for Grade {form.gradeLevel}
+                {isSHS ? ` (${formatTrimesterLabel(form.semester)})` : ''}.
+              </p>
+            )}
           </div>
 
           <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#102A71]">
@@ -290,7 +347,7 @@ function SubjectFormModal({ level, subject, schoolYear, onClose, onSaved }) {
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || Boolean(codeConflict || nameConflict)}
               className="flex-1 px-4 py-2.5 bg-[#001840] text-white rounded-lg text-sm font-semibold hover:bg-[#002a6e] transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
             >
               <Save size={14} />
@@ -995,6 +1052,7 @@ export function SubjectManagement() {
           level={formModal.level}
           subject={formModal.subject}
           schoolYear={selectedYear}
+          existingSubjects={subjects}
           onClose={() => setFormModal(null)}
           onSaved={() => {
             setFormModal(null);

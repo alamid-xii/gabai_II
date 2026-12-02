@@ -75,6 +75,54 @@ async function resolveDefaultSchoolYear() {
   }
 }
 
+async function assertSubjectScopeUniqueness({ programCode, gradeLevel, track, semester, schoolYear, code, name, excludeId = null }) {
+  const normalizedCode = String(code || '').trim().toLowerCase();
+  const normalizedName = String(name || '').trim().toLowerCase();
+  const normalizedYear = String(schoolYear || '').trim();
+
+  const where = {
+    isActive: true,
+    programCode,
+    gradeLevel: Number(gradeLevel),
+  };
+  if (excludeId != null) where.id = { [Op.ne]: Number(excludeId) };
+
+  const activeSubjects = await Subject.findAll({
+    where,
+    attributes: ['id', 'code', 'name', 'description', 'programCode', 'gradeLevel', 'track', 'semester', 'schoolYear'],
+  });
+
+  const sameScope = activeSubjects.filter(s => {
+    const rowYear = String(s.schoolYear || '').trim();
+    if (normalizedYear && rowYear && rowYear !== normalizedYear) return false;
+    if (programCode === 'SHS') {
+      const rowTrack = String(s.track || 'Academic Track').trim();
+      const targetTrack = String(track || 'Academic Track').trim();
+      if (rowTrack !== targetTrack) return false;
+      if (String(s.semester || '') !== String(semester || '')) return false;
+    }
+    return true;
+  });
+
+  const scopeLabel = programCode === 'SHS'
+    ? `Grade ${gradeLevel} (${track || 'Academic Track'}, ${semester}${normalizedYear ? `, SY ${normalizedYear}` : ''})`
+    : `Grade ${gradeLevel}${normalizedYear ? ` (SY ${normalizedYear})` : ''}`;
+
+  if (normalizedCode) {
+    const codeConflict = sameScope.find(s => String(s.code || '').trim().toLowerCase() === normalizedCode);
+    if (codeConflict) {
+      throw Object.assign(new Error(`Subject code "${String(code).trim()}" already exists for ${scopeLabel}.`), { status: 409 });
+    }
+  }
+
+  if (normalizedName) {
+    const nameConflict = sameScope.find(s => String(s.name || s.description || '').trim().toLowerCase() === normalizedName);
+    if (nameConflict) {
+      throw Object.assign(new Error(`Subject "${String(name).trim()}" already exists for ${scopeLabel} (${nameConflict.code}).`), { status: 409 });
+    }
+  }
+}
+
 export const createSubject = async (req, res) => {
   try {
     const input = subjectInput(req.body);
@@ -82,10 +130,19 @@ export const createSubject = async (req, res) => {
     if (!input.schoolYear) {
       input.schoolYear = await resolveDefaultSchoolYear();
     }
+    await assertSubjectScopeUniqueness({
+      programCode: input.programCode,
+      gradeLevel: input.gradeLevel,
+      track: input.track,
+      semester: input.semester,
+      schoolYear: input.schoolYear,
+      code: input.code,
+      name: input.name,
+    });
     const subject = await Subject.create(input);
     res.status(201).json(serializeSubject(subject));
   } catch (err) {
-    res.status(err.status || 400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'Unable to save duplicate subject code. Please restart the server to refresh table indexes.' : err.message });
+    res.status(err.status || 400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'A subject with this code already exists in this configuration.' : err.message });
   }
 };
 
@@ -99,6 +156,9 @@ export const updateSubject = async (req, res) => {
     const finalGrade = input.gradeLevel ?? subject.gradeLevel;
     const finalTrack = finalProgram === 'SHS' ? (input.track ?? subject.track ?? 'Academic Track') : null;
     const finalSemester = finalProgram === 'SHS' ? (input.semester ?? subject.semester) : null;
+    const finalSchoolYear = 'schoolYear' in input ? input.schoolYear : subject.schoolYear;
+    const finalCode = input.code ?? subject.code;
+    const finalName = input.name ?? subject.name ?? subject.description;
 
     if (finalProgram !== undefined && finalGrade !== undefined) validateProgramGrade(finalProgram, finalGrade);
     if (finalProgram === 'SHS' && !['1st Trimester', '2nd Trimester', '3rd Trimester'].includes(finalSemester)) {
@@ -114,10 +174,20 @@ export const updateSubject = async (req, res) => {
     }
     input.units = null;
 
+    await assertSubjectScopeUniqueness({
+      programCode: finalProgram,
+      gradeLevel: finalGrade,
+      track: finalTrack,
+      semester: finalSemester,
+      schoolYear: finalSchoolYear,
+      code: finalCode,
+      name: finalName,
+      excludeId: subject.id,
+    });
     await subject.update(input);
     res.json(serializeSubject(subject));
   } catch (err) {
-    res.status(err.status || 400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'Unable to save duplicate subject code. Please restart the server to refresh table indexes.' : err.message });
+    res.status(err.status || 400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'A subject with this code already exists in this configuration.' : err.message });
   }
 };
 
@@ -129,10 +199,24 @@ export const deleteSubject = async (req, res) => {
 };
 
 export const enableSubject = async (req, res) => {
-  const subject = await Subject.findByPk(req.params.id);
-  if (!subject) return res.status(404).json({ message: 'Subject not found' });
-  await subject.update({ isActive: true });
-  res.json({ message: 'Subject enabled', subject: serializeSubject(subject) });
+  try {
+    const subject = await Subject.findByPk(req.params.id);
+    if (!subject) return res.status(404).json({ message: 'Subject not found' });
+    await assertSubjectScopeUniqueness({
+      programCode: subject.programCode,
+      gradeLevel: subject.gradeLevel,
+      track: subject.track,
+      semester: subject.semester,
+      schoolYear: subject.schoolYear,
+      code: subject.code,
+      name: subject.name || subject.description,
+      excludeId: subject.id,
+    });
+    await subject.update({ isActive: true });
+    res.json({ message: 'Subject enabled', subject: serializeSubject(subject) });
+  } catch (err) {
+    res.status(err.status || 400).json({ message: err.message });
+  }
 };
 
 // ── Sections ──────────────────────────────────────────────

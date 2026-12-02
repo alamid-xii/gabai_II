@@ -140,10 +140,15 @@ test('JHS and SHS subject validation enforces separate rules, no units, and scop
     assert.equal(sscOnly.code, 201);
     assert.equal(sscOnly.body.strand, 'SSC');
 
-    // Duplicate JHS subject code and name are allowed
+    // Duplicate JHS subject code or name in the SAME grade & year is blocked (409)
     const dupJhs = response();
-    await createSubject({ body: { code: 'MATH7', name: 'Mathematics 7', programCode: 'JHS', gradeLevel: 7, schoolYear: '2026-2027', teacherId: 7 } }, dupJhs);
-    assert.equal(dupJhs.code, 201);
+    await createSubject({ body: { code: 'MATH7', name: 'Algebra 7', programCode: 'JHS', gradeLevel: 7, schoolYear: '2026-2027' } }, dupJhs);
+    assert.equal(dupJhs.code, 409);
+
+    // Same JHS subject code & name in a DIFFERENT grade (Grade 8) is allowed (201)
+    const diffGradeJhs = response();
+    await createSubject({ body: { code: 'MATH7', name: 'Mathematics 7', programCode: 'JHS', gradeLevel: 8, schoolYear: '2026-2027' } }, diffGradeJhs);
+    assert.equal(diffGradeJhs.code, 201);
 
     // JHS ignores trimester and stores null units & null semester
     const okJhs = response();
@@ -159,10 +164,10 @@ test('JHS and SHS subject validation enforces separate rules, no units, and scop
     await createSubject({ body: { code: 'TVL11', name: 'Cookery', programCode: 'SHS', gradeLevel: 11, track: 'TVL Track', semester: '1st Trimester', schoolYear: '2026-2027', teacherId: 8 } }, badTrack);
     assert.equal(badTrack.code, 400);
 
-    // Duplicate SHS subject code and name are allowed
+    // Duplicate SHS subject in the SAME grade + Academic Track + trimester + year is blocked (409)
     const dupShs = response();
-    await createSubject({ body: { code: 'GENMATH', name: 'General Mathematics', programCode: 'SHS', gradeLevel: 11, track: 'Academic Track', semester: '1st Trimester', schoolYear: '2026-2027', teacherId: 8 } }, dupShs);
-    assert.equal(dupShs.code, 201);
+    await createSubject({ body: { code: 'GENMATH', name: 'General Math Alt', programCode: 'SHS', gradeLevel: 11, track: 'Academic Track', semester: '1st Trimester', schoolYear: '2026-2027' } }, dupShs);
+    assert.equal(dupShs.code, 409);
 
     // SHS same code in a DIFFERENT trimester is allowed
     const okShsTrim2 = response();
