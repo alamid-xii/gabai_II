@@ -44,6 +44,20 @@ export function EnrollmentsTab({ onActionSuccess }) {
   const enrollments = gradeScopedEnrollments.filter(record => matchesRegistrarStatus(record, statusFilter));
   const availableStatuses = availableRegistrarStatuses(gradeScopedEnrollments, statusFilter);
 
+  const rawPage = parseInt(queryParams.get('page') || '1', 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+
+  const setPage = useCallback((nextPage) => {
+    const parsed = Number(nextPage);
+    const safe = Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1;
+    setQueryParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (safe > 1) next.set('page', String(safe));
+      else next.delete('page');
+      return next;
+    }, { replace: true });
+  }, [setQueryParams]);
+
   function setFilter(key, value) {
     setQueryParams(previous => {
       const next = new URLSearchParams(previous);
@@ -51,6 +65,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
       else if (key === 'academicYear' && value === 'all') next.set(key, value);
       else next.delete(key);
       if (key === 'schoolLevel') next.delete('gradeLevel');
+      if (key !== 'application') next.delete('page');
       return next;
     }, { replace: true });
   }
@@ -61,7 +76,6 @@ export function EnrollmentsTab({ onActionSuccess }) {
   const [schoolYears, setSchoolYears] = useState([]);
   const [activeYear, setActiveYear] = useState('');
   const [reviewingEnrollment, setReviewingEnrollment] = useState(null);
-  const [page, setPage] = useState(1);
   const [pageSize] = useState(10);
   const [exporting, setExporting] = useState(false);
   const headerContainer = usePortalSlot('registrar-header-slot', false, 'flex-1 flex items-center justify-end gap-2 flex-wrap ml-auto');
@@ -136,7 +150,6 @@ export function EnrollmentsTab({ onActionSuccess }) {
       const data = await res.json();
       if (request !== enrollmentsRequest.current) return;
       setAllEnrollments(Array.isArray(data) ? data : data.enrollments || []);
-      if (!silent) setPage(1);
     } catch (err) {
       if (!silent && request === enrollmentsRequest.current) { setAllEnrollments([]); toast.error(err.message); }
     } finally {
@@ -160,10 +173,9 @@ export function EnrollmentsTab({ onActionSuccess }) {
     setSearch('');
     setQueryParams({}, { replace: true });
     setReviewingEnrollment(null);
-    setPage(1);
   };
 
-  const hasActiveFilters = Boolean(search || statusFilter || levelFilter || yearFilter || typeFilter);
+  const hasActiveFilters = Boolean(search || statusFilter || levelFilter || effectiveGradeFilter || yearFilter || typeFilter);
 
   async function exportToExcel() {
     if (enrollments.length === 0) {
@@ -237,7 +249,15 @@ export function EnrollmentsTab({ onActionSuccess }) {
   }, {});
 
   const totalPages = Math.ceil(enrollments.length / pageSize);
-  const paginated = enrollments.slice((page - 1) * pageSize, page * pageSize);
+  const safeTotalPages = Math.max(1, totalPages);
+  const currentPage = loading ? page : Math.min(page, safeTotalPages);
+  const paginated = enrollments.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  useEffect(() => {
+    if (!loading && page > safeTotalPages) {
+      setPage(safeTotalPages);
+    }
+  }, [loading, page, safeTotalPages, setPage]);
 
   const statsPills = (
     <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 ml-auto">
@@ -380,7 +400,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
             {/* Refresh */}
             <button
               type="button"
-              onClick={fetchEnrollments}
+              onClick={() => fetchEnrollments()}
               title="Refresh"
               className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-gray-500 hover:text-gray-700 shrink-0"
             >
@@ -571,7 +591,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
 
             {/* Pagination */}
             <RegistrarPagination
-              page={page}
+              page={currentPage}
               totalPages={totalPages}
               totalItems={enrollments.length}
               pageSize={pageSize}
@@ -600,7 +620,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
                 enrollment={visibleEnrollment}
                 onClose={closeReview}
                 onActionSuccess={() => {
-                  fetchEnrollments();
+                  fetchEnrollments({ silent: true });
                   if (typeof onActionSuccess === 'function') onActionSuccess();
                 }}
               />
@@ -616,7 +636,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
           onClose={() => setAssigningEnrollment(null)}
           onSuccess={() => {
             setAssigningEnrollment(null);
-            fetchEnrollments();
+            fetchEnrollments({ silent: true });
             if (typeof onActionSuccess === 'function') onActionSuccess();
           }}
         />
