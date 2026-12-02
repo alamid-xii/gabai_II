@@ -29,6 +29,7 @@ function serializeSubject(record) {
     programCode: plain.programCode,
     gradeLevel: Number(plain.gradeLevel),
     track: isSHS ? (plain.track || 'Academic Track') : null,
+    strand: isSHS ? null : (plain.strand || null),
     semester: isSHS ? (plain.semester || null) : null,
     schoolYear: plain.schoolYear || null,
     teacherId: plain.teacherId ?? null,
@@ -77,9 +78,6 @@ async function resolveDefaultSchoolYear() {
 export const createSubject = async (req, res) => {
   try {
     const input = subjectInput(req.body);
-    if (input.teacherId == null) {
-      return res.status(400).json({ message: 'Please assign an active teacher to this subject.' });
-    }
     await validateSubjectTeacher(input);
     if (!input.schoolYear) {
       input.schoolYear = await resolveDefaultSchoolYear();
@@ -109,7 +107,7 @@ export const updateSubject = async (req, res) => {
     if (finalProgram === 'JHS') {
       input.semester = null;
       input.track = null;
-      input.strand = null;
+      if ('strand' in input && !input.strand) input.strand = null;
     } else if (finalProgram === 'SHS') {
       input.track = finalTrack;
       input.strand = null;

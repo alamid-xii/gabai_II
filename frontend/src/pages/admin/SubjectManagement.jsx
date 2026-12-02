@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   BookOpen,
   Calendar,
-  Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -26,6 +24,11 @@ import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 const JHS_GRADES = [7, 8, 9, 10];
 const SHS_GRADES = [11, 12];
 const SHS_TRACK = 'Academic Track';
+const JHS_CLASS_TYPES = [
+  { value: '', label: 'All JHS Sections (Regular & SSC)' },
+  { value: 'SSC', label: 'SSC Only (Special Science Class)' },
+  { value: 'Regular', label: 'Regular Only' },
+];
 const SHS_TRIMESTERS = [
   { value: '1st Trimester', label: 'First Trimester' },
   { value: '2nd Trimester', label: 'Second Trimester' },
@@ -55,72 +58,38 @@ function formatTrimesterLabel(value) {
   return found ? found.label : (value || '—');
 }
 
-function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teachers, onClose, onSaved }) {
+function formatJhsClassType(strand) {
+  if (strand === 'SSC') return 'SSC Only';
+  if (strand === 'Regular') return 'Regular Only';
+  return 'All JHS';
+}
+
+function SubjectFormModal({ level, subject, schoolYear, onClose, onSaved }) {
   const isEdit = Boolean(subject);
   const isSHS = level === 'SHS';
-
-  const initialTeacher = isEdit && subject?.teacherId
-    ? teachers.find(t => String(t.id) === String(subject.teacherId))
-    : null;
 
   const [form, setForm] = useState(
     isEdit
       ? {
           gradeLevel: String(subject.gradeLevel),
+          strand: !isSHS ? (subject.strand || '') : '',
           track: isSHS ? (subject.track || SHS_TRACK) : '',
           semester: isSHS ? (subject.semester || '1st Trimester') : '',
           code: subject.code || '',
           name: subject.name || subject.description || '',
-          details: subject.details || '',
-          teacherId: subject.teacherId ? String(subject.teacherId) : '',
         }
       : {
           gradeLevel: isSHS ? '11' : '7',
+          strand: '',
           track: isSHS ? SHS_TRACK : '',
           semester: isSHS ? '1st Trimester' : '',
           code: '',
           name: '',
-          details: '',
-          teacherId: '',
         }
   );
-  const [teacherQuery, setTeacherQuery] = useState(initialTeacher ? initialTeacher.name : '');
-  const [teacherOpen, setTeacherOpen] = useState(false);
-  const teacherBoxRef = useRef(null);
   const [saving, setSaving] = useState(false);
 
   const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
-
-  useEffect(() => {
-    const handleOutside = e => {
-      if (teacherBoxRef.current && !teacherBoxRef.current.contains(e.target)) {
-        setTeacherOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, []);
-
-  const filteredTeachers = useMemo(() => {
-    const q = teacherQuery.trim().toLowerCase();
-    return teachers
-      .filter(t => !q || String(t.name || '').toLowerCase().includes(q) || String(t.email || '').toLowerCase().includes(q))
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-  }, [teachers, teacherQuery]);
-
-  const hasUnmatchedTeacher = Boolean(teacherQuery.trim()) && !form.teacherId;
-
-  const selectTeacher = teacher => {
-    if (!teacher) {
-      set('teacherId', '');
-      setTeacherQuery('');
-      setTeacherOpen(false);
-      return;
-    }
-    set('teacherId', String(teacher.id));
-    setTeacherQuery(teacher.name);
-    setTeacherOpen(false);
-  };
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -132,10 +101,6 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
       toast.error('Subject name is required.');
       return;
     }
-    if (!form.teacherId) {
-      toast.error('Please select an assigned teacher from the list.');
-      return;
-    }
 
     setSaving(true);
     try {
@@ -144,12 +109,10 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
         gradeLevel: Number(form.gradeLevel),
         code: form.code.trim().toUpperCase(),
         name: form.name.trim(),
-        details: form.details.trim() || null,
-        teacherId: Number(form.teacherId),
         schoolYear: schoolYear || null,
         ...(isSHS
-          ? { track: SHS_TRACK, semester: form.semester }
-          : { track: null, semester: null }),
+          ? { track: SHS_TRACK, semester: form.semester, strand: null }
+          : { track: null, semester: null, strand: form.strand || null }),
       };
 
       const url = isEdit ? `/admin/academic/subjects/${subject.id}` : '/admin/academic/subjects';
@@ -166,6 +129,13 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
 
   const gradeOptions = isSHS ? SHS_GRADES : JHS_GRADES;
 
+  const jhsScopeNote =
+    form.strand === 'SSC'
+      ? `Automatically applies ONLY to Grade ${form.gradeLevel} SSC sections${schoolYear ? ` in SY ${schoolYear}` : ''}. Assign teachers per section in Section Management.`
+      : form.strand === 'Regular'
+        ? `Automatically applies ONLY to Grade ${form.gradeLevel} Regular sections${schoolYear ? ` in SY ${schoolYear}` : ''}. Assign teachers per section in Section Management.`
+        : `Automatically applies to all Grade ${form.gradeLevel} sections (Regular & SSC)${schoolYear ? ` in SY ${schoolYear}` : ''}. Assign teachers per section in Section Management.`;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !saving && onClose()} />
@@ -178,7 +148,7 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
             <p className="text-xs text-gray-500 mt-0.5">
               {isSHS
                 ? 'Configured per grade level, Academic Track, and trimester.'
-                : 'Applies automatically to all sections of the selected grade level for the entire academic year.'}
+                : 'Configured per grade level and class type for the entire academic year.'}
             </p>
           </div>
           <button
@@ -193,7 +163,7 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
         </div>
 
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
-          <div className={`grid gap-3 ${isSHS ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
                 Grade Level <span className="text-red-500">*</span>
@@ -212,7 +182,7 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
               </select>
             </div>
 
-            {isSHS && (
+            {isSHS ? (
               <div>
                 <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
                   Track <span className="text-red-500">*</span>
@@ -224,6 +194,24 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
                   disabled
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-600 cursor-not-allowed"
                 />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
+                  Class Type <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={form.strand}
+                  onChange={e => set('strand', e.target.value)}
+                  disabled={saving}
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white"
+                >
+                  {JHS_CLASS_TYPES.map(ct => (
+                    <option key={ct.value || 'all'} value={ct.value}>
+                      {ct.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
           </div>
@@ -282,111 +270,12 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
             />
           </div>
 
-          <div ref={teacherBoxRef} className="relative">
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
-              Assigned Teacher <span className="text-red-500">*</span>
-            </label>
-            <div className="relative">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-              <input
-                type="text"
-                disabled={saving}
-                value={teacherQuery}
-                onFocus={() => setTeacherOpen(true)}
-                onChange={e => {
-                  const val = e.target.value;
-                  setTeacherQuery(val);
-                  setTeacherOpen(true);
-                  if (!val.trim()) {
-                    set('teacherId', '');
-                  } else if (form.teacherId) {
-                    const current = teachers.find(t => String(t.id) === String(form.teacherId));
-                    if (!current || current.name.toLowerCase() !== val.trim().toLowerCase()) {
-                      set('teacherId', '');
-                    }
-                  }
-                }}
-                onKeyDown={e => {
-                  if (e.key === 'Escape') setTeacherOpen(false);
-                }}
-                placeholder="Type teacher name to search..."
-                autoComplete="off"
-                className={`w-full border rounded-lg pl-9 pr-14 py-2 text-sm bg-white focus:outline-none focus:ring-2 ${
-                  hasUnmatchedTeacher
-                    ? 'border-amber-400 focus:ring-amber-200 focus:border-amber-500'
-                    : 'border-gray-200 focus:ring-[#001840]/20 focus:border-[#001840]'
-                }`}
-              />
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-                {(teacherQuery || form.teacherId) && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => selectTeacher(null)}
-                    title="Clear teacher"
-                    className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setTeacherOpen(prev => !prev)}
-                  tabIndex={-1}
-                  aria-label="Toggle teacher list"
-                  className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
-                >
-                  <ChevronDown size={15} className={`transition-transform ${teacherOpen ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
-            </div>
-
-            {teacherOpen && (
-              <div className="absolute left-0 right-0 bottom-full mb-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg max-h-52 overflow-y-auto py-1">
-                {filteredTeachers.length === 0 ? (
-                  <div className="px-3 py-3 text-xs text-gray-400 text-center">
-                    No matching teachers found
-                  </div>
-                ) : (
-                  filteredTeachers.map(t => {
-                    const isSelected = String(form.teacherId) === String(t.id);
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => selectTeacher(t)}
-                        className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
-                          isSelected
-                            ? 'bg-[#EEF2FF] text-[#001840] font-medium'
-                            : 'text-gray-700 hover:bg-gray-50'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate">{t.name}</div>
-                          {t.email && <div className="text-[11px] text-gray-400 truncate">{t.email}</div>}
-                        </div>
-                        {isSelected && <Check size={14} className="shrink-0 text-[#001840]" />}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            )}
-
-            {hasUnmatchedTeacher && (
-              <p className="text-xs text-amber-600 mt-1">
-                Select a teacher from the dropdown list.
-              </p>
-            )}
-          </div>
-
           <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#102A71]">
             <Info size={15} className="shrink-0 mt-0.5 text-[#102A71]" />
             <span>
               {isSHS
-                ? `Automatically applies to all Grade ${form.gradeLevel} (${SHS_TRACK}) sections for ${formatTrimesterLabel(form.semester)}${schoolYear ? ` in SY ${schoolYear}` : ''}.`
-                : `Automatically applies to all Grade ${form.gradeLevel} sections throughout${schoolYear ? ` SY ${schoolYear}` : ' the academic year'}.`}
+                ? `Automatically applies to all Grade ${form.gradeLevel} (${SHS_TRACK}) sections for ${formatTrimesterLabel(form.semester)}${schoolYear ? ` in SY ${schoolYear}` : ''}. Assign teachers per section in Section Management.`
+                : jhsScopeNote}
             </span>
           </div>
 
@@ -414,7 +303,7 @@ function SubjectFormModal({ level, subject, schoolYear, existingSubjects, teache
   );
 }
 
-function SubjectViewModal({ subject, teacherName, onClose, onEdit }) {
+function SubjectViewModal({ subject, onClose, onEdit }) {
   const isSHS = subject.programCode === 'SHS';
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -454,7 +343,7 @@ function SubjectViewModal({ subject, teacherName, onClose, onEdit }) {
               <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Grade Level</p>
               <p className="text-sm font-medium text-gray-800 mt-0.5">Grade {subject.gradeLevel}</p>
             </div>
-            {isSHS && (
+            {isSHS ? (
               <>
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Track</p>
@@ -465,11 +354,12 @@ function SubjectViewModal({ subject, teacherName, onClose, onEdit }) {
                   <p className="text-sm font-medium text-gray-800 mt-0.5">{formatTrimesterLabel(subject.semester)}</p>
                 </div>
               </>
+            ) : (
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Class Type</p>
+                <p className="text-sm font-medium text-gray-800 mt-0.5">{formatJhsClassType(subject.strand)}</p>
+              </div>
             )}
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Assigned Teacher</p>
-              <p className="text-sm font-medium text-gray-800 mt-0.5">{teacherName || 'Not assigned'}</p>
-            </div>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Academic Year</p>
               <p className="text-sm font-medium text-gray-800 mt-0.5">{subject.schoolYear || 'All Academic Years'}</p>
@@ -487,7 +377,11 @@ function SubjectViewModal({ subject, teacherName, onClose, onEdit }) {
             <span>
               {isSHS
                 ? `Automatically applied to all Grade ${subject.gradeLevel} ${subject.track || SHS_TRACK} sections in ${formatTrimesterLabel(subject.semester)}.`
-                : `Automatically applied to all Grade ${subject.gradeLevel} sections throughout the academic year.`}
+                : subject.strand === 'SSC'
+                  ? `Automatically applied ONLY to Grade ${subject.gradeLevel} SSC sections throughout the academic year.`
+                  : subject.strand === 'Regular'
+                    ? `Automatically applied ONLY to Grade ${subject.gradeLevel} Regular sections throughout the academic year.`
+                    : `Automatically applied to all Grade ${subject.gradeLevel} sections (Regular & SSC) throughout the academic year.`}
             </span>
           </div>
         </div>
@@ -518,7 +412,6 @@ export function SubjectManagement() {
   const [activeLevel, setActiveLevel] = useState('JHS');
   const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'disabled'
   const [subjects, setSubjects] = useState([]);
-  const [teachers, setTeachers] = useState([]);
   const [schoolYears, setSchoolYears] = useState([]);
   const [selectedYear, setSelectedYear] = useState('');
   const [loading, setLoading] = useState(true);
@@ -527,6 +420,7 @@ export function SubjectManagement() {
   // Independent filters per tab
   const [jhsSearch, setJhsSearch] = useState('');
   const [jhsGrade, setJhsGrade] = useState('');
+  const [jhsClassType, setJhsClassType] = useState('all'); // 'all' | 'shared' | 'SSC' | 'Regular'
   const [jhsPage, setJhsPage] = useState(1);
 
   const [shsSearch, setShsSearch] = useState('');
@@ -542,17 +436,11 @@ export function SubjectManagement() {
   const loadData = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const [subjectData, yearData, teacherData] = await Promise.all([
+      const [subjectData, yearData] = await Promise.all([
         apiRequest('/academic/subjects?status=all'),
         apiRequest('/academic/school-years'),
-        apiRequest('/admin/teachers'),
       ]);
       setSubjects(Array.isArray(subjectData) ? subjectData : []);
-      setTeachers(
-        Array.isArray(teacherData)
-          ? teacherData.filter(t => t.isActive === true || Number(t.isActive) === 1)
-          : []
-      );
       const years = Array.isArray(yearData) ? yearData : [];
       setSchoolYears(years);
       setSelectedYear(prev => {
@@ -566,12 +454,6 @@ export function SubjectManagement() {
       if (!silent) setLoading(false);
     }
   }, []);
-
-  const teacherNameById = useMemo(() => {
-    const map = new Map();
-    for (const t of teachers) map.set(String(t.id), t.name || '');
-    return map;
-  }, [teachers]);
 
   useEffect(() => {
     loadData();
@@ -613,14 +495,16 @@ export function SubjectManagement() {
     const q = jhsSearch.trim().toLowerCase();
     return base.filter(s => {
       if (jhsGrade && Number(s.gradeLevel) !== Number(jhsGrade)) return false;
+      if (jhsClassType === 'shared' && s.strand) return false;
+      if (jhsClassType === 'SSC' && s.strand !== 'SSC') return false;
+      if (jhsClassType === 'Regular' && s.strand !== 'Regular') return false;
       if (q) {
-        const teacherName = s.teacherId ? (teacherNameById.get(String(s.teacherId)) || '') : '';
-        const hay = `${s.code} ${s.name || s.description || ''} ${s.details || ''} ${teacherName}`.toLowerCase();
+        const hay = `${s.code} ${s.name || s.description || ''} ${formatJhsClassType(s.strand)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [statusFilter, jhsSubjects, jhsDisabledSubjects, jhsGrade, jhsSearch, teacherNameById]);
+  }, [statusFilter, jhsSubjects, jhsDisabledSubjects, jhsGrade, jhsClassType, jhsSearch]);
 
   const filteredShs = useMemo(() => {
     const base = statusFilter === 'disabled' ? shsDisabledSubjects : shsSubjects;
@@ -630,13 +514,12 @@ export function SubjectManagement() {
       if (shsTrack && (s.track || SHS_TRACK) !== shsTrack) return false;
       if (shsTrimester && s.semester !== shsTrimester) return false;
       if (q) {
-        const teacherName = s.teacherId ? (teacherNameById.get(String(s.teacherId)) || '') : '';
-        const hay = `${s.code} ${s.name || s.description || ''} ${s.details || ''} ${formatTrimesterLabel(s.semester)} ${teacherName}`.toLowerCase();
+        const hay = `${s.code} ${s.name || s.description || ''} ${formatTrimesterLabel(s.semester)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [statusFilter, shsSubjects, shsDisabledSubjects, shsGrade, shsTrack, shsTrimester, shsSearch, teacherNameById]);
+  }, [statusFilter, shsSubjects, shsDisabledSubjects, shsGrade, shsTrack, shsTrimester, shsSearch]);
 
   const isSHS = activeLevel === 'SHS';
   const activeFiltered = isSHS ? filteredShs : filteredJhs;
@@ -771,8 +654,8 @@ export function SubjectManagement() {
             </h2>
             <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
               {isSHS
-                ? 'Grades 11–12 • Academic Track • Configured per trimester and automatically applied to all matching sections.'
-                : 'Grades 7–10 • Fixed for the entire academic year and automatically applied to all sections in the same grade level.'}
+                ? 'Grades 11–12 • Academic Track • Configured per trimester and automatically applied to matching sections.'
+                : 'Grades 7–10 • Fixed for the entire academic year • Assign teachers per section in Section Management.'}
             </p>
           </div>
           <button
@@ -827,7 +710,7 @@ export function SubjectManagement() {
                   setJhsPage(1);
                 }
               }}
-              placeholder="Search subject code, name, or teacher..."
+              placeholder="Search subject code or name..."
               className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]"
             />
           </div>
@@ -853,6 +736,23 @@ export function SubjectManagement() {
               </option>
             ))}
           </select>
+
+          {!isSHS && (
+            <select
+              aria-label="Filter by JHS class type"
+              value={jhsClassType}
+              onChange={e => {
+                setJhsClassType(e.target.value);
+                setJhsPage(1);
+              }}
+              className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#001840]/20"
+            >
+              <option value="all">All Class Types</option>
+              <option value="shared">All JHS (Regular &amp; SSC)</option>
+              <option value="SSC">SSC Only</option>
+              <option value="Regular">Regular Only</option>
+            </select>
+          )}
 
           {isSHS && (
             <>
@@ -887,7 +787,7 @@ export function SubjectManagement() {
             </>
           )}
 
-          {((!isSHS && (jhsSearch || jhsGrade)) || (isSHS && (shsSearch || shsGrade || shsTrimester))) && (
+          {((!isSHS && (jhsSearch || jhsGrade || jhsClassType !== 'all')) || (isSHS && (shsSearch || shsGrade || shsTrimester))) && (
             <button
               type="button"
               onClick={() => {
@@ -900,6 +800,7 @@ export function SubjectManagement() {
                 } else {
                   setJhsSearch('');
                   setJhsGrade('');
+                  setJhsClassType('all');
                   setJhsPage(1);
                 }
               }}
@@ -944,7 +845,7 @@ export function SubjectManagement() {
                 ? 'Try adjusting your search query or filters.'
                 : isSHS
                   ? 'Add Grade 11 and Grade 12 Academic Track subjects per trimester. They will automatically apply to matching sections.'
-                  : 'Add Grade 7 to Grade 10 subjects. They will automatically apply to all sections in the same grade level.'}
+                  : 'Add Grade 7 to Grade 10 subjects. They will automatically appear in Section Management for teacher assignment.'}
             </p>
           </div>
         ) : (
@@ -956,18 +857,14 @@ export function SubjectManagement() {
                     <th className="px-6 py-3.5 whitespace-nowrap">Subject Code</th>
                     <th className="px-6 py-3.5 whitespace-nowrap">Subject Name</th>
                     <th className="px-6 py-3.5 whitespace-nowrap">Grade Level</th>
+                    {!isSHS && <th className="px-6 py-3.5 whitespace-nowrap">Class Type</th>}
                     {isSHS && <th className="px-6 py-3.5 whitespace-nowrap">Track</th>}
                     {isSHS && <th className="px-6 py-3.5 whitespace-nowrap">Trimester</th>}
-                    <th className="px-6 py-3.5 whitespace-nowrap">Assigned Teacher</th>
                     <th className="px-6 py-3.5 text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm">
-                  {visibleRows.map(subject => {
-                    const assignedTeacherName = subject.teacherId
-                      ? (teacherNameById.get(String(subject.teacherId)) || 'Unavailable teacher')
-                      : '';
-                    return (
+                  {visibleRows.map(subject => (
                     <tr key={subject.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-[#EEF2FF] text-[#001840]">
@@ -984,6 +881,19 @@ export function SubjectManagement() {
                           Grade {subject.gradeLevel}
                         </span>
                       </td>
+                      {!isSHS && (
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border ${
+                            subject.strand === 'SSC'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : subject.strand === 'Regular'
+                                ? 'bg-slate-100 text-slate-700 border-slate-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}>
+                            {formatJhsClassType(subject.strand)}
+                          </span>
+                        </td>
+                      )}
                       {isSHS && (
                         <td className="px-6 py-4 whitespace-nowrap text-xs font-medium text-gray-700">
                           {subject.track || SHS_TRACK}
@@ -996,13 +906,6 @@ export function SubjectManagement() {
                           </span>
                         </td>
                       )}
-                      <td className="px-6 py-4 whitespace-nowrap text-xs">
-                        {assignedTeacherName ? (
-                          <span className="font-medium text-gray-800">{assignedTeacherName}</span>
-                        ) : (
-                          <span className="text-amber-600 font-medium">Not assigned</span>
-                        )}
-                      </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <button
@@ -1047,8 +950,7 @@ export function SubjectManagement() {
                         </div>
                       </td>
                     </tr>
-                    );
-                  })}
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -1093,8 +995,6 @@ export function SubjectManagement() {
           level={formModal.level}
           subject={formModal.subject}
           schoolYear={selectedYear}
-          existingSubjects={subjects}
-          teachers={teachers}
           onClose={() => setFormModal(null)}
           onSaved={() => {
             setFormModal(null);
@@ -1107,7 +1007,6 @@ export function SubjectManagement() {
       {viewModal && (
         <SubjectViewModal
           subject={viewModal}
-          teacherName={viewModal.teacherId ? (teacherNameById.get(String(viewModal.teacherId)) || 'Unavailable teacher') : ''}
           onClose={() => setViewModal(null)}
           onEdit={subject => {
             setViewModal(null);

@@ -79,6 +79,7 @@ export function SchedulesTab() {
   const [sections, setSections] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [schedules, setSchedules] = useState([]);
+  const [sectionSubjectTeachers, setSectionSubjectTeachers] = useState([]);
   const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -216,7 +217,7 @@ export function SchedulesTab() {
         const d = await schedRes.json();
         setSchedules(Array.isArray(d) ? d : []);
       }
-    } catch  {
+    } catch {
       toast.error("Failed to load scheduler data");
     } finally {
       setLoading(false);
@@ -257,7 +258,38 @@ export function SchedulesTab() {
     setSelectedTeacherId("");
   };
 
-  // Filter curriculum subjects matching the selected section's grade level and program
+  // Fetch per-section subject teacher assignments whenever the selected section changes
+  useEffect(() => {
+    if (!selectedSectionId) {
+      setSectionSubjectTeachers([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API}/admin/sections/${selectedSectionId}/subject-teachers`, { headers: tok() })
+      .then(r => (r.ok ? r.json() : []))
+      .then(data => {
+        if (!cancelled) setSectionSubjectTeachers(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setSectionSubjectTeachers([]);
+      });
+    return () => { cancelled = true; };
+  }, [selectedSectionId]);
+
+  const sectionTeacherByCode = useMemo(() => {
+    const map = new Map();
+    for (const row of sectionSubjectTeachers) {
+      if (row.subjectCode && row.teacherId) {
+        map.set(String(row.subjectCode).trim().toLowerCase(), {
+          teacherId: String(row.teacherId),
+          teacherName: row.teacherName || row.instructor || "",
+        });
+      }
+    }
+    return map;
+  }, [sectionSubjectTeachers]);
+
+  // Filter curriculum subjects matching the selected section's grade level, program, and JHS class type (SSC/Regular)
   const filteredSubjects = useMemo(() => {
     if (!selectedSectionId) return subjects;
     const matchedSec = sections.find(s => String(s.id) === String(selectedSectionId));
@@ -266,6 +298,10 @@ export function SchedulesTab() {
     const matching = subjects.filter(sub => {
       if (sub.programCode && matchedSec.course && sub.programCode !== matchedSec.course) return false;
       if (sub.gradeLevel && matchedSec.yearLevel && Number(sub.gradeLevel) !== Number(matchedSec.yearLevel)) return false;
+      if (matchedSec.course === 'JHS' && sub.strand) {
+        const secType = matchedSec.strand === 'SSC' ? 'SSC' : 'Regular';
+        if (sub.strand !== secType) return false;
+      }
       if (matchedSec.course === 'SHS' && matchedSec.strand && sub.strand && sub.strand !== matchedSec.strand) return false;
       return true;
     });
@@ -294,14 +330,16 @@ export function SchedulesTab() {
     setSelectedSubjectId(String(sub.id));
     setSubjectQuery(displayLabel);
     setSubjectOpen(false);
-    if (sub.teacherId && teachers.some(t => String(t.id) === String(sub.teacherId))) {
-      setSelectedTeacherId(String(sub.teacherId));
+    const secAssigned = sub.code ? sectionTeacherByCode.get(String(sub.code).trim().toLowerCase()) : null;
+    const resolvedTeacherId = secAssigned?.teacherId || (sub.teacherId ? String(sub.teacherId) : "");
+    if (resolvedTeacherId && teachers.some(t => String(t.id) === resolvedTeacherId)) {
+      setSelectedTeacherId(resolvedTeacherId);
     } else {
       setSelectedTeacherId("");
     }
   };
 
-  // Restrict Teacher options to ONLY the teacher(s) assigned to the selected subject
+  // Restrict Teacher options to ONLY the teacher(s) assigned to the selected subject for this section
   const subjectTeacherState = useMemo(() => {
     const hasSubject = Boolean(selectedSubjectId || subjectQuery.trim());
     if (!hasSubject) {
@@ -312,24 +350,32 @@ export function SchedulesTab() {
     if (selectedSubjectId) {
       const exact = subjects.find(s => String(s.id) === String(selectedSubjectId));
       if (exact) {
-        if (exact.teacherId) assignedIds.add(String(exact.teacherId));
         const exactCode = String(exact.code || "").trim().toLowerCase();
+        const secAssigned = exactCode ? sectionTeacherByCode.get(exactCode) : null;
+        if (secAssigned?.teacherId) assignedIds.add(secAssigned.teacherId);
+        if (exact.teacherId) assignedIds.add(String(exact.teacherId));
         const exactName = String(exact.name || exact.description || "").trim().toLowerCase();
         filteredSubjects.forEach(s => {
           const sCode = String(s.code || "").trim().toLowerCase();
           const sName = String(s.name || s.description || "").trim().toLowerCase();
-          if (s.teacherId && ((exactCode && sCode === exactCode) || (exactName && sName === exactName))) {
-            assignedIds.add(String(s.teacherId));
+          if ((exactCode && sCode === exactCode) || (exactName && sName === exactName)) {
+            const mapped = sCode ? sectionTeacherByCode.get(sCode) : null;
+            if (mapped?.teacherId) assignedIds.add(mapped.teacherId);
+            if (s.teacherId) assignedIds.add(String(s.teacherId));
           }
         });
       }
     } else {
       const q = subjectQuery.trim().toLowerCase();
+      const mapped = sectionTeacherByCode.get(q);
+      if (mapped?.teacherId) assignedIds.add(mapped.teacherId);
       filteredSubjects.forEach(s => {
         const sCode = String(s.code || "").trim().toLowerCase();
         const sName = String(s.name || s.description || "").trim().toLowerCase();
-        if (s.teacherId && (sCode === q || sName === q)) {
-          assignedIds.add(String(s.teacherId));
+        if (sCode === q || sName === q) {
+          const secMapped = sCode ? sectionTeacherByCode.get(sCode) : null;
+          if (secMapped?.teacherId) assignedIds.add(secMapped.teacherId);
+          if (s.teacherId) assignedIds.add(String(s.teacherId));
         }
       });
     }
@@ -339,7 +385,7 @@ export function SchedulesTab() {
       return { hasSubject: true, hasAssigned: true, options: assignedTeachers };
     }
     return { hasSubject: true, hasAssigned: false, options: teachers };
-  }, [selectedSubjectId, subjectQuery, subjects, filteredSubjects, teachers]);
+  }, [selectedSubjectId, subjectQuery, subjects, filteredSubjects, teachers, sectionTeacherByCode]);
 
   // Convert time string (e.g. "7:30 AM" or "9:45 AM") to slot index (15-min slots)
   const timeToIndex = (tStr) => {
@@ -619,7 +665,7 @@ export function SchedulesTab() {
       if (!res.ok) throw new Error(resData.error || resData.message || (isEditing ? "Failed to update schedule" : "Failed to schedule"));
 
       toast.success(resData.message || (isEditing ? `Updated ${subjName} for ${secName}!` : `Scheduled ${subjName} for ${secName}!`));
-      
+
       // Update local state immediately
       if (isEditing && resData.schedule) {
         setSchedules(prev => prev.map(item => Number(item.id) === Number(editingScheduleId) ? resData.schedule : item));
@@ -815,11 +861,10 @@ export function SchedulesTab() {
                 <button
                   type="button"
                   onClick={() => handleTypeChange("academic")}
-                  className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    scheduleType === "academic"
-                      ? "bg-white text-[#001840] shadow-xs border border-gray-200/60"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
+                  className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${scheduleType === "academic"
+                    ? "bg-white text-[#001840] shadow-xs border border-gray-200/60"
+                    : "text-gray-600 hover:text-gray-900"
+                    }`}
                 >
                   <BookOpen size={13} />
                   <span>Subject</span>
@@ -827,11 +872,10 @@ export function SchedulesTab() {
                 <button
                   type="button"
                   onClick={() => handleTypeChange("health_break")}
-                  className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    scheduleType === "health_break"
-                      ? "bg-amber-100 text-amber-900 shadow-xs border border-amber-300"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
+                  className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${scheduleType === "health_break"
+                    ? "bg-amber-100 text-amber-900 shadow-xs border border-amber-300"
+                    : "text-gray-600 hover:text-gray-900"
+                    }`}
                 >
                   <Coffee size={13} className="text-amber-700" />
                   <span>Health Break</span>
@@ -839,11 +883,10 @@ export function SchedulesTab() {
                 <button
                   type="button"
                   onClick={() => handleTypeChange("lunch_break")}
-                  className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    scheduleType === "lunch_break"
-                      ? "bg-orange-100 text-orange-950 shadow-xs border border-orange-300"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
+                  className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${scheduleType === "lunch_break"
+                    ? "bg-orange-100 text-orange-950 shadow-xs border border-orange-300"
+                    : "text-gray-600 hover:text-gray-900"
+                    }`}
                 >
                   <Utensils size={13} className="text-orange-700" />
                   <span>Lunch Break</span>
@@ -922,19 +965,19 @@ export function SchedulesTab() {
                         searchedSubjects.map((sub) => {
                           const isSelected = String(selectedSubjectId) === String(sub.id);
                           const title = sub.name || sub.description || sub.code;
-                          const assignedTeacher = sub.teacherId
-                            ? teachers.find(t => String(t.id) === String(sub.teacherId))?.name
-                            : null;
+                          const secAssigned = sub.code ? sectionTeacherByCode.get(String(sub.code).trim().toLowerCase()) : null;
+                          const assignedTeacher =
+                            secAssigned?.teacherName ||
+                            (sub.teacherId ? teachers.find(t => String(t.id) === String(sub.teacherId))?.name : null);
                           return (
                             <button
                               key={sub.id}
                               type="button"
                               onClick={() => selectSubjectOption(sub)}
-                              className={`w-full text-left px-3.5 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
-                                isSelected
-                                  ? "bg-[#EEF2FF] text-[#001840] font-semibold"
-                                  : "text-gray-700 hover:bg-gray-50"
-                              }`}
+                              className={`w-full text-left px-3.5 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${isSelected
+                                ? "bg-[#EEF2FF] text-[#001840] font-semibold"
+                                : "text-gray-700 hover:bg-gray-50"
+                                }`}
                             >
                               <div className="min-w-0">
                                 <div className="truncate">{title}</div>
@@ -1018,11 +1061,10 @@ export function SchedulesTab() {
               </>
             ) : (
               /* Break Mode: Info banner showing no teacher needed */
-              <div className={`p-3.5 rounded-xl border space-y-2 ${
-                scheduleType === "lunch_break"
-                  ? "bg-orange-50/70 border-orange-200"
-                  : "bg-amber-50/70 border-amber-200"
-              }`}>
+              <div className={`p-3.5 rounded-xl border space-y-2 ${scheduleType === "lunch_break"
+                ? "bg-orange-50/70 border-orange-200"
+                : "bg-amber-50/70 border-amber-200"
+                }`}>
                 <div className="flex items-center gap-2.5">
                   {scheduleType === "lunch_break" ? (
                     <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-700 flex items-center justify-center font-bold shrink-0">
@@ -1060,11 +1102,10 @@ export function SchedulesTab() {
                   return (
                     <label
                       key={full}
-                      className={`flex items-center justify-center gap-1.5 py-2 px-1.5 rounded-xl border text-xs font-bold cursor-pointer select-none transition-all ${
-                        checked
-                          ? "bg-[#001840] border-[#001840] text-white shadow-xs"
-                          : "bg-white border-gray-200 text-gray-700 hover:border-[#001840]/40 hover:bg-gray-50"
-                      }`}
+                      className={`flex items-center justify-center gap-1.5 py-2 px-1.5 rounded-xl border text-xs font-bold cursor-pointer select-none transition-all ${checked
+                        ? "bg-[#001840] border-[#001840] text-white shadow-xs"
+                        : "bg-white border-gray-200 text-gray-700 hover:border-[#001840]/40 hover:bg-gray-50"
+                        }`}
                     >
                       <input
                         type="checkbox"
@@ -1154,13 +1195,12 @@ export function SchedulesTab() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className={`w-full py-3 text-white font-bold rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer ${
-                    scheduleType === "health_break"
-                      ? "bg-[#d97706] hover:bg-[#b45309]"
-                      : scheduleType === "lunch_break"
-                        ? "bg-[#ea580c] hover:bg-[#c2410c]"
-                        : "bg-[#16a34a] hover:bg-[#15803d]"
-                  }`}
+                  className={`w-full py-3 text-white font-bold rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer ${scheduleType === "health_break"
+                    ? "bg-[#d97706] hover:bg-[#b45309]"
+                    : scheduleType === "lunch_break"
+                      ? "bg-[#ea580c] hover:bg-[#c2410c]"
+                      : "bg-[#16a34a] hover:bg-[#15803d]"
+                    }`}
                 >
                   {saving ? (
                     <>
@@ -1382,13 +1422,12 @@ export function SchedulesTab() {
                                       ? `Click to schedule ${day} (${row.label})`
                                       : undefined
                                   }
-                                  className={`border border-slate-400 px-1.5 py-2 align-middle relative transition-colors ${
-                                    cellItems.length === 0
-                                      ? isBreakRow
-                                        ? "cursor-pointer hover:bg-[#D9BE96]"
-                                        : "cursor-pointer hover:bg-blue-50/80"
-                                      : ""
-                                  } ${isSelectedSlot ? "ring-2 ring-inset ring-[#001840] bg-blue-50/70" : ""}`}
+                                  className={`border border-slate-400 px-1.5 py-2 align-middle relative transition-colors ${cellItems.length === 0
+                                    ? isBreakRow
+                                      ? "cursor-pointer hover:bg-[#D9BE96]"
+                                      : "cursor-pointer hover:bg-blue-50/80"
+                                    : ""
+                                    } ${isSelectedSlot ? "ring-2 ring-inset ring-[#001840] bg-blue-50/70" : ""}`}
                                 >
                                   {cellItems.length === 0 ? (
                                     isBreakRow ? (
@@ -1419,13 +1458,12 @@ export function SchedulesTab() {
                                         return (
                                           <div
                                             key={item.id}
-                                            className={`relative group rounded-md px-1 py-1 transition-all ${
-                                              hasConflict
-                                                ? "bg-red-100/90 border border-red-400 text-red-950"
-                                                : isBreakItem
-                                                  ? "text-amber-950"
-                                                  : "hover:bg-white/70"
-                                            }`}
+                                            className={`relative group rounded-md px-1 py-1 transition-all ${hasConflict
+                                              ? "bg-red-100/90 border border-red-400 text-red-950"
+                                              : isBreakItem
+                                                ? "text-amber-950"
+                                                : "hover:bg-white/70"
+                                              }`}
                                           >
                                             {hasConflict && (
                                               <div className="inline-flex items-center gap-0.5 text-[9px] font-bold text-red-700 mb-0.5">

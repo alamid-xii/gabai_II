@@ -128,10 +128,17 @@ test('JHS and SHS subject validation enforces separate rules, no units, and scop
     );
     Subject.create = async input => ({ id: store.length + 1, ...input });
 
-    // Missing teacher is rejected
+    // Subject creation works without a teacher (teachers are assigned per section in Section Management)
     const noTeacher = response();
     await createSubject({ body: { code: 'ENG7', name: 'English 7', programCode: 'JHS', gradeLevel: 7, schoolYear: '2026-2027' } }, noTeacher);
-    assert.equal(noTeacher.code, 400);
+    assert.equal(noTeacher.code, 201);
+    assert.equal(noTeacher.body.strand, null);
+
+    // JHS SSC-only subject persists strand = 'SSC'
+    const sscOnly = response();
+    await createSubject({ body: { code: 'RESEARCH7', name: 'Research 7', programCode: 'JHS', gradeLevel: 7, strand: 'SSC', schoolYear: '2026-2027' } }, sscOnly);
+    assert.equal(sscOnly.code, 201);
+    assert.equal(sscOnly.body.strand, 'SSC');
 
     // Duplicate JHS subject code and name are allowed
     const dupJhs = response();

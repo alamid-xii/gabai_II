@@ -51,7 +51,7 @@ export function subjectInput(body, partial = false) {
     result.details = cleanDetails || null;
   }
 
-  for (const key of ['programCode', 'track', 'semester', 'schoolYear']) {
+  for (const key of ['programCode', 'track', 'strand', 'semester', 'schoolYear']) {
     if (body[key] !== undefined) {
       result[key] = typeof body[key] === 'string' ? body[key].trim() : body[key];
     }
@@ -79,10 +79,14 @@ export function subjectInput(body, partial = false) {
 
   // Enforce school-level specific rules
   if (result.programCode === 'JHS') {
-    // JHS has NO trimester/semester and NO track
+    // JHS has NO trimester/semester and NO track; optional strand supports SSC-only or Regular-only subjects
     result.semester = null;
     result.track = null;
-    result.strand = null;
+    if (!result.strand) {
+      result.strand = null;
+    } else if (!['SSC', 'Regular'].includes(result.strand)) {
+      throw new Error('JHS class type must be All JHS, SSC, or Regular.');
+    }
   } else if (result.programCode === 'SHS') {
     const effectiveTrack = result.track || 'Academic Track';
     if (!SHS_TRACKS.includes(effectiveTrack)) {

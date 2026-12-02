@@ -63,8 +63,13 @@ router.get('/:id/subject-teachers', async (req, res) => {
   try {
     const section = await Section.findByPk(req.params.id);
     if (!section) return res.status(404).json({ error: 'Section not found' });
-    const track = section.strand || (section.course === 'JHS' ? 'Regular' : '');
-    const [rows] = await sequelize.query(`SELECT s.code AS subjectCode, s.description AS subjectDescription, s.units,
+    const isJHS = section.course === 'JHS';
+    const track = section.strand || (isJHS ? 'Regular' : '');
+    const termClause = isJHS ? '' : 'AND s.semester = ?';
+    const replacements = isJHS
+      ? [section.id, section.course, section.yearLevel, track, section.schoolYear || null, section.schoolYear || null]
+      : [section.id, section.course, section.yearLevel, track, section.schoolYear || null, section.schoolYear || null, section.semester];
+    const [rows] = await sequelize.query(`SELECT s.id AS subjectId, s.code AS subjectCode, COALESCE(s.name, s.description) AS subjectDescription, s.strand,
       CASE WHEN a.id IS NULL THEN du.name ELSE au.name END AS instructor,
       CASE WHEN a.id IS NULL THEN du.id ELSE au.id END AS teacherId,
       CASE WHEN a.id IS NULL THEN du.name ELSE au.name END AS teacherName,
@@ -74,9 +79,12 @@ router.get('/:id/subject-teachers', async (req, res) => {
       LEFT JOIN section_subject_assignments a ON a.sectionId = ? AND a.subjectCode = s.code
       LEFT JOIN users du ON du.id = s.teacherId AND du.role = 'teacher' AND du.isActive = 1
       LEFT JOIN users au ON au.id = a.teacherId AND au.role = 'teacher' AND au.isActive = 1
-      WHERE s.programCode = ? AND s.gradeLevel = ? AND s.semester = ? AND s.isActive = 1
-        AND (s.strand = ? OR s.strand IS NULL OR s.strand = '') ORDER BY s.code`, {
-      replacements: [section.id, section.course, section.yearLevel, section.semester, track],
+      WHERE s.programCode = ? AND s.gradeLevel = ? AND s.isActive = 1
+        AND (s.strand = ? OR s.strand IS NULL OR s.strand = '')
+        AND (? IS NULL OR s.schoolYear IS NULL OR s.schoolYear = ?)
+        ${termClause}
+      ORDER BY s.code`, {
+      replacements,
     });
     res.json(rows);
   } catch (err) {
@@ -92,8 +100,11 @@ router.put('/:id/subject-teachers', sanitizeBody, async (req, res) => {
     if (typeof subjectCode !== 'string' || !subjectCode.trim()) return res.status(400).json({ error: 'subjectCode is required' });
     const section = await Section.findByPk(sectionId);
     if (!section) return res.status(404).json({ error: 'Section not found' });
-    const subject = await Subject.findOne({ where: { code: subjectCode, isActive: true } });
-    if (!subject || !subjectMatchesScope(subject, section)) return res.status(400).json({ error: 'Choose a subject in this section curriculum.' });
+    const candidates = await Subject.findAll({
+      where: { code: subjectCode, programCode: section.course, gradeLevel: section.yearLevel, isActive: true },
+    });
+    const subject = candidates.find(s => subjectMatchesScope(s, section));
+    if (!subject) return res.status(400).json({ error: 'Choose a subject in this section curriculum.' });
     let instructor = null;
     const resolvedTeacherId = teacherId === '' || teacherId == null ? null : Number(teacherId);
     if (teacherId !== undefined && resolvedTeacherId !== null) {
