@@ -46,8 +46,8 @@ const DAY_HEADERS = [
 // Official Eastern Mindoro College Classroom Schedule Time Blocks
 const EMC_TIME_BLOCKS = [
   { id: "p1", label: "7:30 - 8:30am", startTime: "7:30 AM", endTime: "8:30 AM", type: "academic" },
-  { id: "hb", label: "8:30 - 8:45am", startTime: "8:30 AM", endTime: "8:45 AM", type: "health_break", breakTitle: "Health Break" },
-  { id: "p2", label: "8:45 - 9:45am", startTime: "8:45 AM", endTime: "9:45 AM", type: "academic" },
+  { id: "p2", label: "8:30 - 9:30am", startTime: "8:30 AM", endTime: "9:30 AM", type: "academic" },
+  { id: "hb", label: "9:30 - 9:45am", startTime: "9:30 AM", endTime: "9:45 AM", type: "health_break", breakTitle: "Health Break" },
   { id: "p3", label: "9:45 - 10:45am", startTime: "9:45 AM", endTime: "10:45 AM", type: "academic" },
   { id: "p4", label: "10:45 - 11:45am", startTime: "10:45 AM", endTime: "11:45 AM", type: "academic" },
   { id: "lb", label: "11:45 - 12:30", startTime: "11:45 AM", endTime: "12:30 PM", type: "lunch_break", breakTitle: "Lunch Break" },
@@ -124,8 +124,8 @@ export function SchedulesTab() {
       setSelectedSubjectId("HEALTH_BREAK");
       setSubjectQuery("");
       setSelectedTeacherId("");
-      setStartTime("8:30 AM");
-      setEndTime("8:45 AM");
+      setStartTime("9:30 AM");
+      setEndTime("9:45 AM");
     } else if (type === "lunch_break") {
       setSelectedSubjectId("LUNCH_BREAK");
       setSubjectQuery("");
