@@ -108,7 +108,7 @@ export function AdminEnrollments() {
         const subCount = data.sectionAssignment.subjectsEnrolled;
         toast.success(
           `Enrollment approved & assigned to section ${data.sectionAssignment.section.code}!`,
-          { description: subCount > 0 ? `${subCount} subject(s) auto-enrolled` : 'No curriculum subjects found — add subjects in Academic Setup', duration: 6000 }
+          { description: subCount > 0 ? `${subCount} subject(s) auto-enrolled` : 'No curriculum subjects found — add subjects in Subject Management', duration: 6000 }
         );
       } else if (data.sectionAssignment?.reason) {
         toast.success('Enrollment approved!');

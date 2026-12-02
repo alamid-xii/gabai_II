@@ -14,11 +14,18 @@ try { await sequelize.authenticate(); } catch (err) { console.warn("DB unavailab
 // Get all sections with real-time student count from enrollment_records
 export const getAllSections = async (req, res) => {
   try {
+    const statusParam = String(req.query?.status || 'active').toLowerCase();
+    const activeWhere = statusParam === 'disabled'
+      ? 'WHERE s.isActive = 0'
+      : statusParam === 'all'
+        ? ''
+        : 'WHERE s.isActive = 1';
+
     // Use a JOIN to get accurate real-time counts directly from enrollment_records
     const [sections] = await sequelize.query(`
       SELECT s.id, s.code, s.course, s.yearLevel, s.strand, s.semester,
              s.schoolYear, s.instructor, s.schedule, s.room,
-             s.capacity, s.minGrade, s.maxGrade, s.teacherId, s.createdAt, s.updatedAt,
+             s.capacity, s.minGrade, s.maxGrade, s.teacherId, s.isActive, s.createdAt, s.updatedAt,
              COUNT(DISTINCT CASE
                WHEN er.userId IS NOT NULL AND er.userId <> 0 THEN CONCAT('user:', er.userId)
                ELSE CONCAT('record:', er.id)
@@ -29,9 +36,9 @@ export const getAllSections = async (req, res) => {
         AND er.academicYear = s.schoolYear
         AND er.status IN ('enrolled', 'active')
         AND COALESCE(er.lifeStatus, 'enrolled') NOT IN ('dropped', 'transferred_out', 'retained', 'completed')
-      WHERE s.isActive = 1
+      ${activeWhere}
       GROUP BY s.id
-      ORDER BY s.code ASC
+      ORDER BY s.yearLevel ASC, s.course ASC, s.code ASC
     `);
 
     res.json(sections || []);
@@ -41,38 +48,108 @@ export const getAllSections = async (req, res) => {
   }
 };
 
+// Check uniqueness of section code (per course + grade level + SY), class adviser (per SY), and room (per SY)
+async function findSectionUniquenessConflict({ code, course, yearLevel, teacherId, instructor, room, schoolYear, excludeId = null, transaction = undefined }) {
+  const normalizedSchoolYear = String(schoolYear || '').trim();
+  const normalizedCode = String(code || '').trim().toLowerCase();
+  const normalizedCourse = String(course || '').trim().toUpperCase();
+  const normalizedYearLevel = yearLevel !== undefined && yearLevel !== null ? Number(yearLevel) : null;
+  const normalizedRoom = String(room || '').trim().toLowerCase();
+  const normalizedTeacherId = teacherId ? Number(teacherId) : null;
+  const normalizedInstructor = String(instructor || '').trim().toLowerCase();
+
+  const where = { isActive: true, schoolYear: normalizedSchoolYear };
+  if (excludeId) where.id = { [Op.ne]: Number(excludeId) };
+
+  const siblings = await Section.findAll({
+    where,
+    attributes: ['id', 'code', 'course', 'yearLevel', 'teacherId', 'instructor', 'room', 'schoolYear'],
+    transaction,
+  });
+
+  if (normalizedCode) {
+    const codeConflict = siblings.find(s =>
+      String(s.code || '').trim().toLowerCase() === normalizedCode &&
+      (!normalizedCourse || String(s.course || '').trim().toUpperCase() === normalizedCourse) &&
+      (normalizedYearLevel === null || Number(s.yearLevel) === normalizedYearLevel)
+    );
+    if (codeConflict) {
+      return `Section code "${String(code).trim()}" is already taken for Grade ${codeConflict.yearLevel} (${codeConflict.course}) in SY ${normalizedSchoolYear}.`;
+    }
+  }
+
+  if (normalizedTeacherId) {
+    const adviserConflict = siblings.find(s => Number(s.teacherId || 0) === normalizedTeacherId);
+    if (adviserConflict) {
+      const adviserLabel = instructor || adviserConflict.instructor || 'This teacher';
+      return `Class adviser "${adviserLabel}" is already assigned to section ${adviserConflict.code} for SY ${normalizedSchoolYear}.`;
+    }
+  } else if (normalizedInstructor) {
+    const adviserConflict = siblings.find(s => String(s.instructor || '').trim().toLowerCase() === normalizedInstructor);
+    if (adviserConflict) {
+      return `Class adviser "${String(instructor).trim()}" is already assigned to section ${adviserConflict.code} for SY ${normalizedSchoolYear}.`;
+    }
+  }
+
+  if (normalizedRoom) {
+    const roomConflict = siblings.find(s => String(s.room || '').trim().toLowerCase() === normalizedRoom);
+    if (roomConflict) {
+      return `Room "${String(room).trim()}" is already occupied by section ${roomConflict.code} for SY ${normalizedSchoolYear}.`;
+    }
+  }
+
+  return null;
+}
+
 // Create new section
 export const createSection = async (req, res) => {
   try {
     const { code, course, yearLevel, strand, semester, schoolYear, instructor, schedule, room, capacity } = req.body;
+    const trimmedCode = String(code || '').trim();
+    const trimmedSchoolYear = String(schoolYear || '').trim();
+    const trimmedRoom = room ? String(room).trim() : '';
 
-    if (!code || !course || !yearLevel || !schoolYear) {
+    if (!trimmedCode || !course || !yearLevel || !trimmedSchoolYear) {
       return res.status(400).json({ 
         message: 'Code, course, yearLevel, and schoolYear are required' 
       });
     }
 
     const effectiveSemester = semester?.trim() || '1st Trimester';
-    validateSectionConfiguration({ ...req.body, capacity: capacity ?? 40 });
+    validateSectionConfiguration({ ...req.body, code: trimmedCode, schoolYear: trimmedSchoolYear, capacity: capacity ?? 40 });
     if (!ACADEMIC_TERMS.includes(effectiveSemester)) return res.status(400).json({ message: 'Select a valid academic term.' });
     let adviserId = req.body.teacherId ? Number(req.body.teacherId) : null;
-    let adviserName = instructor || null;
+    let adviserName = instructor ? String(instructor).trim() : null;
     if (adviserId) {
       const teacher = await User.findOne({ where: { id: adviserId, role: 'teacher', isActive: true } });
       if (!teacher) return res.status(400).json({ message: 'Choose an active teacher as adviser.' });
       adviserName = teacher.name;
     }
+
+    const conflictMessage = await findSectionUniquenessConflict({
+      code: trimmedCode,
+      course,
+      yearLevel,
+      teacherId: adviserId,
+      instructor: adviserName,
+      room: trimmedRoom,
+      schoolYear: trimmedSchoolYear,
+    });
+    if (conflictMessage) {
+      return res.status(409).json({ message: conflictMessage });
+    }
+
     const section = await Section.create({
-      code,
+      code: trimmedCode,
       course,
       yearLevel,
       strand: strand || null,
       semester: effectiveSemester,
-      schoolYear,
+      schoolYear: trimmedSchoolYear,
       instructor: adviserName,
       teacherId: adviserId,
       schedule: schedule || null,
-      room: room || null,
+      room: trimmedRoom || null,
       capacity: capacity || 40,
       minGrade: course === 'SHS' ? null : normalizeGradeBound(req.body.minGrade),
       maxGrade: course === 'SHS' ? null : normalizeGradeBound(req.body.maxGrade),
@@ -97,17 +174,17 @@ export const updateSection = async (req, res) => {
     // Explicit whitelist — prevents mass assignment
     const { code, course, yearLevel, strand, semester, schoolYear, instructor, schedule, room, capacity, teacherId, minGrade, maxGrade } = req.body;
     const updateData = {};
-    if (code !== undefined)       updateData.code = code;
+    if (code !== undefined)       updateData.code = String(code || '').trim();
     if (course !== undefined)     updateData.course = course;
     if (yearLevel !== undefined)  updateData.yearLevel = Number(yearLevel);
     if (strand !== undefined)     updateData.strand = strand || null;  // empty string → null
     if (semester !== undefined)   updateData.semester = semester;
-    if (schoolYear !== undefined) updateData.schoolYear = schoolYear;
-    if (instructor !== undefined) updateData.instructor = instructor || null;
+    if (schoolYear !== undefined) updateData.schoolYear = String(schoolYear || '').trim();
+    if (instructor !== undefined) updateData.instructor = instructor ? String(instructor).trim() : null;
     if (schedule !== undefined)   updateData.schedule = schedule || null;
-    if (room !== undefined)       updateData.room = room || null;
+    if (room !== undefined)       updateData.room = room ? String(room).trim() || null : null;
     if (capacity !== undefined)   updateData.capacity = Number(capacity);
-    if (teacherId !== undefined)  updateData.teacherId = teacherId || null;
+    if (teacherId !== undefined)  updateData.teacherId = teacherId ? Number(teacherId) : null;
     const effectiveCourse = updateData.course ?? section.course;
     if (effectiveCourse === 'SHS') {
       updateData.minGrade = null;
@@ -121,11 +198,29 @@ export const updateSection = async (req, res) => {
       const teacher = await User.findOne({ where: { id: Number(teacherId), role: 'teacher', isActive: true } });
       if (!teacher) return res.status(400).json({ message: 'Choose an active teacher as adviser.' });
       updateData.instructor = teacher.name;
+    } else if (teacherId !== undefined && !teacherId && instructor === undefined) {
+      updateData.instructor = null;
     }
     validateSectionConfiguration({ ...section.toJSON(), ...updateData });
     if (!ACADEMIC_TERMS.includes(updateData.semester ?? section.semester)) return res.status(400).json({ message: 'Select a valid academic term.' });
     await sequelize.transaction({ isolationLevel: 'READ COMMITTED' }, async transaction => {
       await Section.findByPk(section.id, { transaction, lock: transaction.LOCK.UPDATE });
+      const conflictMessage = await findSectionUniquenessConflict({
+        code: updateData.code ?? section.code,
+        course: updateData.course ?? section.course,
+        yearLevel: updateData.yearLevel ?? section.yearLevel,
+        teacherId: 'teacherId' in updateData ? updateData.teacherId : section.teacherId,
+        instructor: 'instructor' in updateData ? updateData.instructor : section.instructor,
+        room: 'room' in updateData ? updateData.room : section.room,
+        schoolYear: updateData.schoolYear ?? section.schoolYear,
+        excludeId: section.id,
+        transaction,
+      });
+      if (conflictMessage) {
+        const conflictErr = new Error(conflictMessage);
+        conflictErr.statusCode = 409;
+        throw conflictErr;
+      }
       const count = await EnrollmentRecord.count({ where: { sectionId: section.id, status: ['enrolled', 'active'] }, transaction });
       if (updateData.capacity !== undefined && updateData.capacity < count) throw new Error('Capacity cannot be lower than the current number of students.');
       if (count && ['course', 'yearLevel', 'strand', 'schoolYear', 'semester'].some(key => key in updateData && String(updateData[key] ?? '') !== String(section[key] ?? ''))) throw new Error('Move enrolled students before changing the section program, grade, class, year, or term.');
@@ -134,11 +229,11 @@ export const updateSection = async (req, res) => {
     res.json(section);
   } catch (error) {
     console.error('Update section error:', error);
-    res.status(error.name === 'SequelizeDatabaseError' ? 500 : 400).json({ message: error.message });
+    res.status(error.statusCode || (error.name === 'SequelizeDatabaseError' ? 500 : 400)).json({ message: error.message });
   }
 };
 
-// Delete section
+// Disable section (soft-delete)
 export const deleteSection = async (req, res) => {
   try {
     const section = await Section.findByPk(req.params.id);
@@ -147,9 +242,39 @@ export const deleteSection = async (req, res) => {
     }
 
     await section.update({ isActive: false });
-    res.json({ message: 'Section deleted' });
+    res.json({ message: 'Section disabled' });
   } catch (error) {
-    console.error('Delete section error:', error);
+    console.error('Disable section error:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Re-enable a disabled section
+export const enableSection = async (req, res) => {
+  try {
+    const section = await Section.findByPk(req.params.id);
+    if (!section) {
+      return res.status(404).json({ message: 'Section not found' });
+    }
+
+    const conflictMessage = await findSectionUniquenessConflict({
+      code: section.code,
+      course: section.course,
+      yearLevel: section.yearLevel,
+      teacherId: section.teacherId,
+      instructor: section.instructor,
+      room: section.room,
+      schoolYear: section.schoolYear,
+      excludeId: section.id,
+    });
+    if (conflictMessage) {
+      return res.status(409).json({ message: `Cannot enable section: ${conflictMessage}` });
+    }
+
+    await section.update({ isActive: true });
+    res.json({ message: 'Section enabled', section });
+  } catch (error) {
+    console.error('Enable section error:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -255,15 +380,23 @@ export const getSectionStudents = async (req, res) => {
     );
 
     if (!subjects || subjects.length === 0) {
-      const [curriculumSubjects] = await sequelize.query(`SELECT sub.code, sub.description, sub.units,
+      const isJHS = section.course === 'JHS';
+      const termClause = isJHS ? '' : 'AND sub.semester = ?';
+      const replacements = isJHS
+        ? [section.id, section.course, section.yearLevel, section.strand || 'Regular', section.schoolYear || null, section.schoolYear || null]
+        : [section.id, section.course, section.yearLevel, section.strand || '', section.schoolYear || null, section.schoolYear || null, section.semester];
+      const [curriculumSubjects] = await sequelize.query(`SELECT sub.code, COALESCE(sub.name, sub.description) AS description,
         a.schedule, a.room, CASE WHEN a.id IS NULL THEN du.name ELSE au.name END AS instructor
         FROM subjects sub
         LEFT JOIN section_subject_assignments a ON a.sectionId = ? AND a.subjectCode = sub.code
         LEFT JOIN users du ON du.id = sub.teacherId AND du.role = 'teacher' AND du.isActive = 1
         LEFT JOIN users au ON au.id = a.teacherId AND au.role = 'teacher' AND au.isActive = 1
-        WHERE sub.programCode = ? AND sub.gradeLevel = ? AND sub.semester = ? AND sub.isActive = 1
-          AND (sub.strand = ? OR sub.strand IS NULL OR sub.strand = '') ORDER BY sub.code`, {
-        replacements: [section.id, section.course, section.yearLevel, section.semester, section.strand || (section.course === 'JHS' ? 'Regular' : '')],
+        WHERE sub.programCode = ? AND sub.gradeLevel = ? AND sub.isActive = 1
+          AND (sub.strand = ? OR sub.strand IS NULL OR sub.strand = '')
+          AND (? IS NULL OR sub.schoolYear IS NULL OR sub.schoolYear = ?)
+          ${termClause}
+        ORDER BY sub.code`, {
+        replacements,
       });
       subjects = curriculumSubjects || [];
     }

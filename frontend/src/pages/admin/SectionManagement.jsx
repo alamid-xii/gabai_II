@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import {
-  Plus, Edit2, Trash2, Users, Search, X, RefreshCw,
+  Plus, Edit2, Ban, RotateCcw, Users, Search, X, RefreshCw,
   BookOpen, School, ChevronLeft, ChevronRight,
   Filter, Save, AlertCircle, UserMinus, ArrowRightLeft, UserPlus,
   Zap, ChevronDown, ChevronUp, Download
@@ -475,6 +475,7 @@ function CourseBadge({ course }) {
 export function SectionManagement() {
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'disabled'
   const [search, setSearch] = useState('');
   const [capacityFilter, setCapacityFilter] = useState('all');
   const [levelFilter, setLevelFilter] = useState('');
@@ -490,7 +491,7 @@ export function SectionManagement() {
   const loadSections = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API}/admin/sections`, { headers: tok() });
+      const res = await fetch(`${API}/admin/sections?status=all`, { headers: tok() });
       if (!res.ok) throw new Error('Failed to load');
       const data = await res.json();
       setSections(Array.isArray(data) ? data : (data.sections || []));
@@ -503,14 +504,41 @@ export function SectionManagement() {
 
   useEffect(() => { loadSections(); }, [loadSections]);
 
-  async function handleDelete(section) {
-    if (!(await confirmAction(`Delete section "${section.code}"? This cannot be undone.`))) return;
+  const isSectionActive = s => s.isActive === undefined ? true : Boolean(Number(s.isActive));
+  const activeSections = useMemo(() => sections.filter(isSectionActive), [sections]);
+  const disabledSections = useMemo(() => sections.filter(s => !isSectionActive(s)), [sections]);
+
+  async function handleDisable(section) {
+    if (!(await confirmAction({
+      title: `Disable section "${section.code}"?`,
+      message: `Section "${section.code}" will be disabled from active sections. Existing student records and grades will be preserved.`,
+      confirmText: 'Disable Section',
+      variant: 'warning',
+    }))) return;
     try {
       const res = await fetch(`${API}/admin/sections/${section.id}`, {
         method: 'DELETE', headers: tok(),
       });
-      if (!res.ok) throw new Error('Failed to delete');
-      toast.success(`Section "${section.code}" deleted`);
+      if (!res.ok) throw new Error('Failed to disable section');
+      toast.success(`Section "${section.code}" disabled`);
+      loadSections();
+    } catch (err) { toast.error(err.message); }
+  }
+
+  async function handleEnable(section) {
+    if (!(await confirmAction({
+      title: `Enable section "${section.code}"?`,
+      message: `Section "${section.code}" will be restored to active sections.`,
+      confirmText: 'Enable Section',
+      variant: 'primary',
+    }))) return;
+    try {
+      const res = await fetch(`${API}/admin/sections/${section.id}/enable`, {
+        method: 'PUT', headers: tok(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Failed to enable section');
+      toast.success(`Section "${section.code}" enabled`);
       loadSections();
     } catch (err) { toast.error(err.message); }
   }
@@ -570,7 +598,8 @@ export function SectionManagement() {
 
   // Filter logic
   const filtered = useMemo(() => {
-    return sections.filter(s => {
+    const base = statusFilter === 'disabled' ? disabledSections : activeSections;
+    return base.filter(s => {
       // Search
       if (search) {
         const q = search.toLowerCase();
@@ -603,7 +632,7 @@ export function SectionManagement() {
       }
       return true;
     });
-  }, [sections, search, levelFilter, gradeFilter, programFilter, capacityFilter]);
+  }, [statusFilter, activeSections, disabledSections, search, levelFilter, gradeFilter, programFilter, capacityFilter]);
 
   async function exportToExcel() {
     if (filtered.length === 0) {
@@ -704,111 +733,136 @@ export function SectionManagement() {
       </div>
 
       {/* Filters Card */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-3.5 shadow-2xs">
-        <div className="flex flex-col xl:flex-row items-stretch xl:items-center gap-2.5">
+      <div className="bg-white rounded-2xl border border-gray-100 p-3 shadow-2xs">
+        <div className="flex items-center gap-2 overflow-x-auto">
           {/* Search */}
-          <div className="relative flex-1 min-w-[220px]">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <div className="relative flex-1 min-w-[160px]">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search by section, adviser, room..."
-              className="w-full pl-9 pr-8 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] placeholder:text-gray-400"
+              placeholder="Search section, adviser, room..."
+              className="w-full h-9 pl-8 pr-7 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] placeholder:text-gray-400"
             />
             {search && (
               <button
                 onClick={() => { setSearch(''); setPage(1); }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
               >
-                <X size={14} />
+                <X size={13} />
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Capacity Filter */}
-            <select
-              value={capacityFilter}
-              onChange={e => { setCapacityFilter(e.target.value); setPage(1); }}
-              className={`px-3 py-2 border rounded-lg text-sm focus:outline-none transition-colors cursor-pointer ${capacityFilter !== 'all' ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
-                }`}
-            >
-              <option value="all">All Capacities</option>
-              <option value="available">Available (Open Seats)</option>
-              <option value="full">Full (Capacity Reached)</option>
-            </select>
-
-            {/* Level Filter */}
-            <select
-              value={levelFilter}
-              onChange={e => handleLevelChange(e.target.value)}
-              className={`px-3 py-2 border rounded-lg text-sm focus:outline-none transition-colors cursor-pointer ${levelFilter ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
-                }`}
-            >
-              <option value="">All Levels</option>
-              <option value="JHS">JHS (Junior High)</option>
-              <option value="SHS">SHS (Senior High)</option>
-            </select>
-
-            {/* Grade Filter */}
-            <select
-              value={gradeFilter}
-              onChange={e => { setGradeFilter(e.target.value); setPage(1); }}
-              className={`px-3 py-2 border rounded-lg text-sm focus:outline-none transition-colors cursor-pointer ${gradeFilter ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
-                }`}
-            >
-              <option value="">All Grades</option>
-              {availableGrades.map(g => (
-                <option key={g} value={g}>{g}</option>
-              ))}
-            </select>
-
-            {/* Program Filter */}
-            <select
-              value={programFilter}
-              onChange={e => { setProgramFilter(e.target.value); setPage(1); }}
-              className={`px-3 py-2 border rounded-lg text-sm focus:outline-none transition-colors cursor-pointer ${programFilter ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
-                }`}
-            >
-              <option value="">
-                {levelFilter === 'JHS' ? 'All Programs (Regular & SSC)' : levelFilter === 'SHS' ? 'All Strands' : 'All Programs'}
-              </option>
-              {availablePrograms.map(p => (
-                <option key={p.value} value={p.value}>{p.label}</option>
-              ))}
-            </select>
-
-            {/* Action Buttons: Refresh icon and Excel export button */}
+          {/* Active / Disabled Toggle */}
+          <div className="shrink-0 inline-flex items-center h-9 rounded-lg border border-gray-200 bg-gray-50 p-0.5">
             <button
-              onClick={loadSections}
-              title="Refresh sections"
-              className="p-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-gray-500 hover:text-gray-700 cursor-pointer"
+              type="button"
+              onClick={() => { setStatusFilter('active'); setPage(1); }}
+              className={`h-full px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
+                statusFilter === 'active'
+                  ? 'bg-white text-[#001840] shadow-xs'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
             >
-              <RefreshCw size={14} />
+              Active ({activeSections.length})
             </button>
-
             <button
-              onClick={exportToExcel}
-              disabled={exporting || filtered.length === 0}
-              title="Export to Excel"
-              className="flex items-center gap-1.5 px-3.5 py-2 border border-green-200 bg-green-50 text-green-700 rounded-lg text-sm font-medium hover:bg-green-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              type="button"
+              onClick={() => { setStatusFilter('disabled'); setPage(1); }}
+              className={`h-full px-2.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
+                statusFilter === 'disabled'
+                  ? 'bg-white text-red-600 shadow-xs'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
             >
-              <Download size={14} />
-              {exporting ? 'Exporting...' : 'Excel'}
+              Disabled ({disabledSections.length})
             </button>
-
-            {/* Clear filters button if any filter is active */}
-            {hasActiveFilters && (
-              <button
-                onClick={handleResetFilters}
-                title="Clear filters"
-                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors font-medium cursor-pointer"
-              >
-                <X size={12} /> Clear
-              </button>
-            )}
           </div>
+
+          {/* Capacity Filter */}
+          <select
+            value={capacityFilter}
+            onChange={e => { setCapacityFilter(e.target.value); setPage(1); }}
+            className={`shrink-0 h-9 px-2.5 border rounded-lg text-xs focus:outline-none transition-colors cursor-pointer ${capacityFilter !== 'all' ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
+              }`}
+          >
+            <option value="all">All Capacities</option>
+            <option value="available">Available</option>
+            <option value="full">Full</option>
+          </select>
+
+          {/* Level Filter */}
+          <select
+            value={levelFilter}
+            onChange={e => handleLevelChange(e.target.value)}
+            className={`shrink-0 h-9 px-2.5 border rounded-lg text-xs focus:outline-none transition-colors cursor-pointer ${levelFilter ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
+              }`}
+          >
+            <option value="">All Levels</option>
+            <option value="JHS">JHS</option>
+            <option value="SHS">SHS</option>
+          </select>
+
+          {/* Grade Filter */}
+          <select
+            value={gradeFilter}
+            onChange={e => { setGradeFilter(e.target.value); setPage(1); }}
+            className={`shrink-0 h-9 px-2.5 border rounded-lg text-xs focus:outline-none transition-colors cursor-pointer ${gradeFilter ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
+              }`}
+          >
+            <option value="">All Grades</option>
+            {availableGrades.map(g => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+
+          {/* Program Filter */}
+          <select
+            value={programFilter}
+            onChange={e => { setProgramFilter(e.target.value); setPage(1); }}
+            className={`shrink-0 h-9 px-2.5 border rounded-lg text-xs focus:outline-none transition-colors cursor-pointer ${programFilter ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
+              }`}
+          >
+            <option value="">
+              {levelFilter === 'JHS' ? 'All Programs' : levelFilter === 'SHS' ? 'All Strands' : 'All Programs'}
+            </option>
+            {availablePrograms.map(p => (
+              <option key={p.value} value={p.value}>{p.label}</option>
+            ))}
+          </select>
+
+          {/* Refresh icon */}
+          <button
+            onClick={loadSections}
+            title="Refresh sections"
+            className="shrink-0 inline-flex items-center justify-center w-9 h-9 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-gray-500 hover:text-gray-700 cursor-pointer"
+          >
+            <RefreshCw size={14} />
+          </button>
+
+          {/* Excel export button */}
+          <button
+            onClick={exportToExcel}
+            disabled={exporting || filtered.length === 0}
+            title="Export to Excel"
+            className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 border border-green-200 bg-green-50 text-green-700 rounded-lg text-xs font-medium hover:bg-green-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+          >
+            <Download size={13} />
+            {exporting ? 'Exporting...' : 'Excel'}
+          </button>
+
+          {/* Clear filters button if any filter is active */}
+          {hasActiveFilters && (
+            <button
+              onClick={handleResetFilters}
+              title="Clear filters"
+              className="shrink-0 inline-flex items-center gap-1 h-9 px-2.5 text-xs text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors font-medium cursor-pointer whitespace-nowrap"
+            >
+              <X size={12} /> Clear
+            </button>
+          )}
         </div>
       </div>
 
@@ -874,19 +928,26 @@ export function SectionManagement() {
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1.5">
                             <button onClick={() => setStudentsPanel(s)}
-                              className="p-1.5 text-purple-600 hover:bg-purple-50 rounded-lg transition-colors" title="View Students">
+                              className="inline-flex items-center justify-center w-7 h-7 text-purple-600 bg-purple-50/80 hover:bg-purple-100 rounded-lg transition-colors" title="View Students">
                               <Users size={14} />
                             </button>
                             <button onClick={() => setFormModal(s)}
-                              className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit">
+                              className="inline-flex items-center justify-center w-7 h-7 text-blue-600 bg-blue-50/80 hover:bg-blue-100 rounded-lg transition-colors" title="Edit">
                               <Edit2 size={14} />
                             </button>
-                            <button onClick={() => handleDelete(s)}
-                              className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
-                              <Trash2 size={14} />
-                            </button>
+                            {isSectionActive(s) ? (
+                              <button onClick={() => handleDisable(s)}
+                                className="inline-flex items-center justify-center w-7 h-7 text-red-600 bg-red-50/80 hover:bg-red-100 rounded-lg transition-colors" title="Disable">
+                                <Ban size={14} />
+                              </button>
+                            ) : (
+                              <button onClick={() => handleEnable(s)}
+                                className="inline-flex items-center justify-center w-7 h-7 text-emerald-600 bg-emerald-50/80 hover:bg-emerald-100 rounded-lg transition-colors" title="Enable">
+                                <RotateCcw size={14} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -937,7 +998,7 @@ export function SectionManagement() {
       {studentsPanel && (
         <SectionStudentsPanel
           section={studentsPanel}
-          allSections={sections}
+          allSections={activeSections}
           onClose={() => setStudentsPanel(null)}
           onChanged={loadSections}
         />

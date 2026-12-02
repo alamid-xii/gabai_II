@@ -17,30 +17,77 @@ export const getPrograms = async (req, res) => {
 };
 
 // ── Subjects ──────────────────────────────────────────────
+function serializeSubject(record) {
+  const plain = typeof record.toJSON === 'function' ? record.toJSON() : { ...record };
+  const isSHS = plain.programCode === 'SHS';
+  return {
+    id: plain.id,
+    code: plain.code,
+    name: plain.name || plain.description || '',
+    description: plain.description || plain.name || '',
+    details: plain.details || '',
+    programCode: plain.programCode,
+    gradeLevel: Number(plain.gradeLevel),
+    track: isSHS ? (plain.track || 'Academic Track') : null,
+    semester: isSHS ? (plain.semester || null) : null,
+    schoolYear: plain.schoolYear || null,
+    teacherId: plain.teacherId ?? null,
+    isActive: plain.isActive !== false && Number(plain.isActive) !== 0,
+    createdAt: plain.createdAt,
+    updatedAt: plain.updatedAt,
+  };
+}
+
 export const getSubjects = async (req, res) => {
-  const { programCode, gradeLevel, semester } = req.query;
-  const where = { isActive: true };
+  const { programCode, gradeLevel, semester, track, schoolYear, status } = req.query;
+  const statusParam = String(status || 'active').toLowerCase();
+  const where = {};
+  if (statusParam === 'disabled') where.isActive = false;
+  else if (statusParam !== 'all') where.isActive = true;
   if (programCode) where.programCode = programCode;
-  if (gradeLevel) where.gradeLevel = parseInt(gradeLevel);
+  if (gradeLevel) where.gradeLevel = parseInt(gradeLevel, 10);
   if (semester) where.semester = semester;
-  const subjects = await Subject.findAll({ where, order: [['gradeLevel', 'ASC'], ['semester', 'ASC'], ['code', 'ASC']] });
-  res.json(subjects);
+  if (track) where.track = track;
+  if (schoolYear) {
+    where[Op.or] = [{ schoolYear }, { schoolYear: null }];
+  }
+  const subjects = await Subject.findAll({
+    where,
+    order: [['gradeLevel', 'ASC'], ['semester', 'ASC'], ['code', 'ASC']],
+  });
+  res.json(subjects.map(serializeSubject));
 };
 
 async function validateSubjectTeacher(input) {
-  if (input.teacherId == null) return;
+  if (input.teacherId == null) return null;
   const teacher = await User.findOne({ where: { id: input.teacherId, role: 'teacher', isActive: true } });
   if (!teacher) throw new Error('Choose an active teacher account.');
+  return teacher;
+}
+
+async function resolveDefaultSchoolYear() {
+  try {
+    const active = await SchoolYear.findOne({ where: { isActive: true } });
+    return active?.year || null;
+  } catch {
+    return null;
+  }
 }
 
 export const createSubject = async (req, res) => {
   try {
     const input = subjectInput(req.body);
+    if (input.teacherId == null) {
+      return res.status(400).json({ message: 'Please assign an active teacher to this subject.' });
+    }
     await validateSubjectTeacher(input);
+    if (!input.schoolYear) {
+      input.schoolYear = await resolveDefaultSchoolYear();
+    }
     const subject = await Subject.create(input);
-    res.status(201).json(subject);
+    res.status(201).json(serializeSubject(subject));
   } catch (err) {
-    res.status(400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'This subject code already exists. Use a different code or edit the existing subject.' : err.message });
+    res.status(err.status || 400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'Unable to save duplicate subject code. Please restart the server to refresh table indexes.' : err.message });
   }
 };
 
@@ -52,11 +99,27 @@ export const updateSubject = async (req, res) => {
     if (!subject) return res.status(404).json({ message: 'Subject not found' });
     const finalProgram = input.programCode ?? subject.programCode;
     const finalGrade = input.gradeLevel ?? subject.gradeLevel;
+    const finalTrack = finalProgram === 'SHS' ? (input.track ?? subject.track ?? 'Academic Track') : null;
+    const finalSemester = finalProgram === 'SHS' ? (input.semester ?? subject.semester) : null;
+
     if (finalProgram !== undefined && finalGrade !== undefined) validateProgramGrade(finalProgram, finalGrade);
+    if (finalProgram === 'SHS' && !['1st Trimester', '2nd Trimester', '3rd Trimester'].includes(finalSemester)) {
+      return res.status(400).json({ message: 'Select a valid SHS trimester (1st, 2nd, or 3rd Trimester).' });
+    }
+    if (finalProgram === 'JHS') {
+      input.semester = null;
+      input.track = null;
+      input.strand = null;
+    } else if (finalProgram === 'SHS') {
+      input.track = finalTrack;
+      input.strand = null;
+    }
+    input.units = null;
+
     await subject.update(input);
-    res.json(subject);
+    res.json(serializeSubject(subject));
   } catch (err) {
-    res.status(400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'This subject code already exists.' : err.message });
+    res.status(err.status || 400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'Unable to save duplicate subject code. Please restart the server to refresh table indexes.' : err.message });
   }
 };
 
@@ -64,7 +127,14 @@ export const deleteSubject = async (req, res) => {
   const subject = await Subject.findByPk(req.params.id);
   if (!subject) return res.status(404).json({ message: 'Subject not found' });
   await subject.update({ isActive: false });
-  res.json({ message: 'Subject deleted' });
+  res.json({ message: 'Subject disabled' });
+};
+
+export const enableSubject = async (req, res) => {
+  const subject = await Subject.findByPk(req.params.id);
+  if (!subject) return res.status(404).json({ message: 'Subject not found' });
+  await subject.update({ isActive: true });
+  res.json({ message: 'Subject enabled', subject: serializeSubject(subject) });
 };
 
 // ── Sections ──────────────────────────────────────────────
@@ -75,7 +145,7 @@ export const getSections = async (req, res) => {
   if (yearLevel) where.yearLevel = parseInt(yearLevel);
   if (semester) where.semester = semester;
   if (schoolYear) where.schoolYear = schoolYear;
-  const sections = await Section.findAll({ where, order: [['code', 'ASC']] });
+  const sections = await Section.findAll({ where, order: [['yearLevel', 'ASC'], ['course', 'ASC'], ['code', 'ASC']] });
   res.json(sections);
 };
 
@@ -117,13 +187,24 @@ export function serializeSchoolYear(record) {
 }
 
 export function validateAcademicYearConfig({ year, startMonth, endMonth }, currentYear = new Date().getFullYear()) {
-  const expectedYear = `${currentYear}-${currentYear + 1}`;
+  const defaultYear = `${currentYear}-${currentYear + 1}`;
   if (year !== undefined && typeof year !== 'string') {
-    throw Object.assign(new Error(`Academic year must reflect the current calendar year (${expectedYear}).`), { status: 400 });
+    throw Object.assign(new Error('Academic year must be in YYYY-YYYY consecutive format (e.g., 2026-2027).'), { status: 400 });
   }
-  const cleanYear = year === undefined ? expectedYear : year.trim();
-  if (cleanYear !== expectedYear) {
-    throw Object.assign(new Error(`Academic year must reflect the current calendar year (${expectedYear}).`), { status: 400 });
+  const cleanYear = year === undefined ? defaultYear : year.trim();
+  const match = /^(\d{4})-(\d{4})$/.exec(cleanYear);
+  if (!match) {
+    throw Object.assign(new Error('Academic year must be in YYYY-YYYY consecutive format (e.g., 2026-2027).'), { status: 400 });
+  }
+  const startYr = Number(match[1]);
+  const endYr = Number(match[2]);
+  if (endYr !== startYr + 1) {
+    throw Object.assign(new Error('Academic year must consist of two consecutive calendar years (e.g., 2026-2027).'), { status: 400 });
+  }
+  const minYear = currentYear - 5;
+  const maxYear = currentYear + 10;
+  if (startYr < minYear || startYr > maxYear) {
+    throw Object.assign(new Error(`Academic start year must be between ${minYear} and ${maxYear}.`), { status: 400 });
   }
   const start = Number(startMonth ?? 6);
   if (!Number.isInteger(start) || start < 4 || start > 12) {
@@ -134,7 +215,7 @@ export function validateAcademicYearConfig({ year, startMonth, endMonth }, curre
   if (!Number.isInteger(end) || end !== expectedEnd) {
     throw Object.assign(new Error('Start and end months must be 10 months apart, ending in the following calendar year.'), { status: 400 });
   }
-  return { year: expectedYear, startMonth: start, endMonth: expectedEnd };
+  return { year: cleanYear, startMonth: start, endMonth: expectedEnd };
 }
 
 export const getActiveSchoolYear = async (req, res) => {
@@ -205,7 +286,8 @@ export const createSchoolYear = async (req, res) => {
     res.status(201).json(serializeSchoolYear(sy));
   } catch (err) {
     if (err.status) return res.status(err.status).json({ message: err.message });
-    res.status(400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? 'This school year already exists.' : 'Could not add the school year.' });
+    const attemptedYear = typeof req.body?.year === 'string' && req.body.year.trim() ? ` ${req.body.year.trim()}` : '';
+    res.status(400).json({ message: err.name === 'SequelizeUniqueConstraintError' ? `School year${attemptedYear} already exists.` : 'Could not add the school year.' });
   }
 };
 

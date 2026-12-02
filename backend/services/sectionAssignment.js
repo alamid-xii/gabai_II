@@ -14,6 +14,12 @@ async function sectionCount(query, id) {
 export async function autoEnrollSubjects(enrollmentId, enrollment, section, transaction) {
   const query = (sql, options = {}) => sequelize.query(sql, { ...options, transaction });
   const track = enrollmentTrack(enrollment);
+  const isJHS = enrollment.educationLevel === 'JHS';
+  const schoolYear = section.schoolYear || enrollment.academicYear || null;
+  const termClause = isJHS ? '' : 'AND subjects.semester = ?';
+  const replacements = isJHS
+    ? [section.id, enrollment.educationLevel, gradeNumber(enrollment.gradeLevel), track, schoolYear, schoolYear]
+    : [section.id, enrollment.educationLevel, gradeNumber(enrollment.gradeLevel), track, schoolYear, schoolYear, section.semester || '1st Trimester'];
   const [subjects] = await query(`SELECT subjects.*, u.name AS defaultTeacherName, u.id AS defaultTeacherId,
       a.id AS assignmentId, a.teacherId AS assignedTeacherId, au.name AS assignedTeacherName,
       a.schedule AS assignedSchedule, a.room AS assignedRoom
@@ -23,10 +29,12 @@ export async function autoEnrollSubjects(enrollmentId, enrollment, section, tran
     LEFT JOIN users au ON au.id = a.teacherId AND au.role = 'teacher' AND au.isActive = 1
     WHERE subjects.programCode = ? AND subjects.gradeLevel = ? AND subjects.isActive = 1
       AND (subjects.strand = ? OR subjects.strand IS NULL OR subjects.strand = '')
-      AND subjects.semester = ?`, { replacements: [section.id, enrollment.educationLevel, gradeNumber(enrollment.gradeLevel), track, section.semester || '1st'] });
+      AND (? IS NULL OR subjects.schoolYear IS NULL OR subjects.schoolYear = ?)
+      ${termClause}`, { replacements });
   for (const subject of subjects) {
     const teacherId = subject.assignmentId ? subject.assignedTeacherId && subject.assignedTeacherName ? subject.assignedTeacherId : null : subject.defaultTeacherId || null;
     const instructor = subject.assignmentId ? subject.assignedTeacherName || null : subject.defaultTeacherName || null;
+    const subjectTitle = subject.name || subject.description;
     const [[existing]] = await query('SELECT id FROM enrollment_subjects WHERE enrollmentId = ? AND subjectId = ? LIMIT 1', { replacements: [enrollmentId, subject.id] });
     if (existing) {
       await query(`UPDATE enrollment_subjects SET sectionId = ?, sectionName = ?, instructor = ?, teacherId = ?, schedule = ?, room = ?, updatedAt = NOW() WHERE id = ?`, {
@@ -36,7 +44,7 @@ export async function autoEnrollSubjects(enrollmentId, enrollment, section, tran
       await query(`INSERT INTO enrollment_subjects
         (enrollmentId, subjectId, subjectCode, subjectDescription, units, sectionId, sectionName, schedule, instructor, teacherId, room, assignedAt, status, createdAt, updatedAt)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'enrolled', NOW(), NOW())`, {
-        replacements: [enrollmentId, subject.id, subject.code, subject.description, subject.units, section.id, section.code,
+        replacements: [enrollmentId, subject.id, subject.code, subjectTitle, subject.units ?? 0, section.id, section.code,
           subject.assignedSchedule || null, instructor, teacherId, subject.assignedRoom || null],
       });
     }

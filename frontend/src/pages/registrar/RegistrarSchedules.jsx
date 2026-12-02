@@ -1,12 +1,12 @@
 import { usePortalSlot } from '../../hooks/usePortalSlot';
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
-  Calendar, Clock, RefreshCw, Trash2, CheckCircle2,
+  Calendar, Clock, RefreshCw, Trash2, Pencil, CheckCircle2,
   AlertCircle, BookOpen, UserCheck, Layers, MapPin,
   Filter, Download, ChevronDown, AlertTriangle, ShieldCheck, Info,
-  Coffee, Utensils
+  Coffee, Utensils, Search, X, Check
 } from "lucide-react";
 import { API, tok } from "./registrarConfig";
 import { confirmAction } from "../../utils/confirmAction";
@@ -28,12 +28,34 @@ const START_TIME_OPTIONS = TIME_SLOTS.slice(0, -1);
 const END_TIME_OPTIONS = TIME_SLOTS.slice(1);
 
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
-const DAY_HEADERS = [
-  { full: "Monday", short: "Mon" },
-  { full: "Tuesday", short: "Tue" },
-  { full: "Wednesday", short: "Wed" },
-  { full: "Thursday", short: "Thu" },
+const DAY_CHECKBOXES = [
+  { full: "Monday", short: "M" },
+  { full: "Tuesday", short: "T" },
+  { full: "Wednesday", short: "W" },
+  { full: "Thursday", short: "Th" },
   { full: "Friday", short: "Fri" }
+];
+const DAY_HEADERS = [
+  { full: "Monday", short: "Monday" },
+  { full: "Tuesday", short: "Tuesday" },
+  { full: "Wednesday", short: "Wednesday" },
+  { full: "Thursday", short: "Thursday" },
+  { full: "Friday", short: "Friday" }
+];
+
+// Official Eastern Mindoro College Classroom Schedule Time Blocks
+const EMC_TIME_BLOCKS = [
+  { id: "p1", label: "7:30 - 8:30am", startTime: "7:30 AM", endTime: "8:30 AM", type: "academic" },
+  { id: "hb", label: "8:30 - 8:45am", startTime: "8:30 AM", endTime: "8:45 AM", type: "health_break", breakTitle: "Health Break" },
+  { id: "p2", label: "8:45 - 9:45am", startTime: "8:45 AM", endTime: "9:45 AM", type: "academic" },
+  { id: "p3", label: "9:45 - 10:45am", startTime: "9:45 AM", endTime: "10:45 AM", type: "academic" },
+  { id: "p4", label: "10:45 - 11:45am", startTime: "10:45 AM", endTime: "11:45 AM", type: "academic" },
+  { id: "lb", label: "11:45 - 12:30", startTime: "11:45 AM", endTime: "12:30 PM", type: "lunch_break", breakTitle: "Lunch Break" },
+  { id: "p5", label: "12:30 - 1:30pm", startTime: "12:30 PM", endTime: "1:30 PM", type: "academic" },
+  { id: "p6", label: "1:30 - 2:30pm", startTime: "1:30 PM", endTime: "2:30 PM", type: "academic" },
+  { id: "p7", label: "2:30 - 3:30pm", startTime: "2:30 PM", endTime: "3:30 PM", type: "academic" },
+  { id: "p8", label: "3:30 - 4:30pm", startTime: "3:30 PM", endTime: "4:30 PM", type: "academic" },
+  { id: "p9", label: "4:30 - 5:30pm", startTime: "4:30 PM", endTime: "5:30 PM", type: "academic" }
 ];
 
 // Convert standard time string to minutes from midnight (e.g. "7:30 AM" -> 450)
@@ -62,31 +84,58 @@ export function SchedulesTab() {
 
   // Form states (matching image with user customizations)
   const [scheduleType, setScheduleType] = useState("academic"); // 'academic' | 'health_break' | 'lunch_break'
-  const [applyAllWeekdays, setApplyAllWeekdays] = useState(false);
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [selectedSectionId, setSelectedSectionId] = useState("");
   const [selectedTeacherId, setSelectedTeacherId] = useState("");
-  const [selectedDay, setSelectedDay] = useState("");
+  const [selectedDays, setSelectedDays] = useState([]);
   const [startTime, setStartTime] = useState("7:30 AM");
-  const [endTime, setEndTime] = useState("9:00 AM");
+  const [endTime, setEndTime] = useState("8:30 AM");
   const [room, setRoom] = useState("");
+  const [editingScheduleId, setEditingScheduleId] = useState(null);
+  const [subjectQuery, setSubjectQuery] = useState("");
+  const [subjectOpen, setSubjectOpen] = useState(false);
+  const subjectBoxRef = useRef(null);
+
+  const toggleDay = (day) => {
+    if (editingScheduleId) {
+      setSelectedDays([day]);
+      return;
+    }
+    setSelectedDays(prev =>
+      prev.includes(day) ? prev.filter(d => d !== day) : DAYS_OF_WEEK.filter(d => d === day || prev.includes(d))
+    );
+  };
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (subjectBoxRef.current && !subjectBoxRef.current.contains(e.target)) {
+        setSubjectOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
 
   const handleTypeChange = (type) => {
     setScheduleType(type);
+    setSubjectOpen(false);
     if (type === "health_break") {
       setSelectedSubjectId("HEALTH_BREAK");
+      setSubjectQuery("");
       setSelectedTeacherId("");
-      setStartTime("9:30 AM");
-      setEndTime("10:00 AM");
+      setStartTime("8:30 AM");
+      setEndTime("8:45 AM");
     } else if (type === "lunch_break") {
       setSelectedSubjectId("LUNCH_BREAK");
+      setSubjectQuery("");
       setSelectedTeacherId("");
-      setStartTime("12:00 PM");
-      setEndTime("1:00 PM");
+      setStartTime("11:45 AM");
+      setEndTime("12:30 PM");
     } else {
       setSelectedSubjectId("");
+      setSubjectQuery("");
       setStartTime("7:30 AM");
-      setEndTime("9:00 AM");
+      setEndTime("8:30 AM");
     }
   };
 
@@ -135,6 +184,10 @@ export function SchedulesTab() {
 
         if (firstG7) {
           setSectionFilter(prev => (!prev || prev === "all" ? String(firstG7.id) : prev));
+          setSelectedSectionId(prev => prev || String(firstG7.id));
+          if (firstG7.room) {
+            setRoom(prev => prev || firstG7.room);
+          }
         }
       }
 
@@ -174,22 +227,16 @@ export function SchedulesTab() {
     loadAllData();
   }, [loadAllData]);
 
-  // Default to Grade 7's first section schedule once sections are available
+  // Keep the left form's Grade & Section synced with whatever section is selected on the timetable
   useEffect(() => {
-    if (sections.length > 0 && !sectionFilter) {
-      const firstG7 = sections.find(s =>
-        String(s.yearLevel) === "7" ||
-        String(s.gradeLevel || '').includes("7") ||
-        String(s.name || '').toLowerCase().includes("grade 7")
-      ) || sections[0];
-      if (firstG7) {
-        setSectionFilter(String(firstG7.id));
-        if (!selectedSectionId) {
-          setSelectedSectionId(String(firstG7.id));
-        }
+    if (sectionFilter && sectionFilter !== "all" && String(selectedSectionId) !== String(sectionFilter)) {
+      setSelectedSectionId(String(sectionFilter));
+      const matchedSec = sections.find(s => String(s.id) === String(sectionFilter));
+      if (!editingScheduleId) {
+        setRoom(matchedSec?.room || "");
       }
     }
-  }, [sections, sectionFilter, selectedSectionId]);
+  }, [sectionFilter, selectedSectionId, sections, editingScheduleId]);
 
   // When a section is selected, auto-fill room and sync the weekly timetable on the left
   const handleSectionSelect = (secId) => {
@@ -200,16 +247,14 @@ export function SchedulesTab() {
     setSectionFilter(String(secId));
 
     const matchedSec = sections.find(s => String(s.id) === String(secId));
-    if (matchedSec) {
-      if (matchedSec.room && !room) {
-        setRoom(matchedSec.room);
-      }
-      if (matchedSec.teacherId && !selectedTeacherId) {
-        setSelectedTeacherId(String(matchedSec.teacherId));
-      }
+    if (matchedSec && !editingScheduleId) {
+      setRoom(matchedSec.room || "");
     }
-    // Clear subject selection when section changes so user chooses appropriate subject
+    // Clear subject and teacher selection when section changes so teacher follows the chosen subject
     setSelectedSubjectId("");
+    setSubjectQuery("");
+    setSubjectOpen(false);
+    setSelectedTeacherId("");
   };
 
   // Filter curriculum subjects matching the selected section's grade level and program
@@ -228,6 +273,74 @@ export function SchedulesTab() {
     return matching.length > 0 ? matching : subjects;
   }, [subjects, selectedSectionId, sections]);
 
+  const searchedSubjects = useMemo(() => {
+    const q = subjectQuery.trim().toLowerCase();
+    if (!q) return filteredSubjects;
+    return filteredSubjects.filter(sub => {
+      const label = `${sub.name || sub.description || ''} ${sub.code || ''}`.toLowerCase();
+      return label.includes(q);
+    });
+  }, [filteredSubjects, subjectQuery]);
+
+  const selectSubjectOption = (sub) => {
+    if (!sub) {
+      setSelectedSubjectId("");
+      setSubjectQuery("");
+      setSubjectOpen(false);
+      setSelectedTeacherId("");
+      return;
+    }
+    const displayLabel = `${sub.name || sub.description || sub.code}${sub.code ? ` (${sub.code})` : ""}`;
+    setSelectedSubjectId(String(sub.id));
+    setSubjectQuery(displayLabel);
+    setSubjectOpen(false);
+    if (sub.teacherId && teachers.some(t => String(t.id) === String(sub.teacherId))) {
+      setSelectedTeacherId(String(sub.teacherId));
+    } else {
+      setSelectedTeacherId("");
+    }
+  };
+
+  // Restrict Teacher options to ONLY the teacher(s) assigned to the selected subject
+  const subjectTeacherState = useMemo(() => {
+    const hasSubject = Boolean(selectedSubjectId || subjectQuery.trim());
+    if (!hasSubject) {
+      return { hasSubject: false, hasAssigned: false, options: [] };
+    }
+
+    const assignedIds = new Set();
+    if (selectedSubjectId) {
+      const exact = subjects.find(s => String(s.id) === String(selectedSubjectId));
+      if (exact) {
+        if (exact.teacherId) assignedIds.add(String(exact.teacherId));
+        const exactCode = String(exact.code || "").trim().toLowerCase();
+        const exactName = String(exact.name || exact.description || "").trim().toLowerCase();
+        filteredSubjects.forEach(s => {
+          const sCode = String(s.code || "").trim().toLowerCase();
+          const sName = String(s.name || s.description || "").trim().toLowerCase();
+          if (s.teacherId && ((exactCode && sCode === exactCode) || (exactName && sName === exactName))) {
+            assignedIds.add(String(s.teacherId));
+          }
+        });
+      }
+    } else {
+      const q = subjectQuery.trim().toLowerCase();
+      filteredSubjects.forEach(s => {
+        const sCode = String(s.code || "").trim().toLowerCase();
+        const sName = String(s.name || s.description || "").trim().toLowerCase();
+        if (s.teacherId && (sCode === q || sName === q)) {
+          assignedIds.add(String(s.teacherId));
+        }
+      });
+    }
+
+    const assignedTeachers = teachers.filter(t => assignedIds.has(String(t.id)));
+    if (assignedTeachers.length > 0) {
+      return { hasSubject: true, hasAssigned: true, options: assignedTeachers };
+    }
+    return { hasSubject: true, hasAssigned: false, options: teachers };
+  }, [selectedSubjectId, subjectQuery, subjects, filteredSubjects, teachers]);
+
   // Convert time string (e.g. "7:30 AM" or "9:45 AM") to slot index (15-min slots)
   const timeToIndex = (tStr) => {
     if (!tStr) return -1;
@@ -238,6 +351,29 @@ export function SchedulesTab() {
     const startMin = 7 * 60 + 30; // 7:30 AM = 450 min
     const slotIdx = Math.round((min - startMin) / 15);
     return slotIdx >= 0 && slotIdx < TIME_SLOTS.length ? slotIdx : -1;
+  };
+
+  // Pre-fill left-side schedule form when clicking any empty timetable slot
+  const handleSelectTimetableCell = (block, day) => {
+    setEditingScheduleId(null);
+    if (block.type === "health_break") {
+      setScheduleType("health_break");
+      setSelectedSubjectId("HEALTH_BREAK");
+      setSubjectQuery("");
+      setSelectedTeacherId("");
+      setSelectedDays([...DAYS_OF_WEEK]);
+    } else if (block.type === "lunch_break") {
+      setScheduleType("lunch_break");
+      setSelectedSubjectId("LUNCH_BREAK");
+      setSubjectQuery("");
+      setSelectedTeacherId("");
+      setSelectedDays([...DAYS_OF_WEEK]);
+    } else {
+      setScheduleType("academic");
+      setSelectedDays([day]);
+    }
+    setStartTime(block.startTime);
+    setEndTime(block.endTime);
   };
 
   // ── Existing schedule conflict detection for all loaded schedules ───────────
@@ -256,6 +392,8 @@ export function SchedulesTab() {
         const a = schedules[i];
         const b = schedules[j];
         if (a.dayOfWeek !== b.dayOfWeek) continue;
+        if (a.schoolYear && b.schoolYear && a.schoolYear !== b.schoolYear) continue;
+        if (a.semester && b.semester && a.semester !== b.semester) continue;
 
         const aStart = parseTimeToMinutes(a.startTime);
         const aEnd = parseTimeToMinutes(a.endTime);
@@ -274,11 +412,12 @@ export function SchedulesTab() {
         );
 
         // Section overlap conflict (two activities for the same section at the same time)
-        const sameSection = (a.sectionId && b.sectionId && String(a.sectionId) === String(b.sectionId)) ||
-          (a.sectionName && b.sectionName && a.sectionName.trim().toLowerCase() === b.sectionName.trim().toLowerCase());
+        const sameSection = (a.sectionId && b.sectionId)
+          ? String(a.sectionId) === String(b.sectionId)
+          : Boolean(a.sectionName && b.sectionName && a.sectionName.trim().toLowerCase() === b.sectionName.trim().toLowerCase());
 
-        // Room overlap conflict
-        const sameRoom = a.room && b.room && a.room.trim().toLowerCase() === b.room.trim().toLowerCase();
+        // Room overlap conflict (only applies to academic classes, not breaks)
+        const sameRoom = neitherIsBreak && Boolean(a.room && b.room && a.room.trim().toLowerCase() === b.room.trim().toLowerCase());
 
         if (sameTeacher || sameSection || sameRoom) {
           ids.add(a.id);
@@ -289,30 +428,30 @@ export function SchedulesTab() {
     return ids;
   }, [schedules]);
 
-  // ── Selected Teacher's existing schedule on the selected day ───────────────
+  // ── Selected Teacher's existing schedule on the selected day(s) ─────────────
   const teacherDaySchedules = useMemo(() => {
-    if (!selectedTeacherId || !selectedDay) return [];
+    if (!selectedTeacherId || selectedDays.length === 0) return [];
     const matchedTeacher = teachers.find(t => String(t.id) === String(selectedTeacherId));
     const tName = matchedTeacher?.name?.trim()?.toLowerCase();
     return schedules
       .filter(s => {
-        if (s.dayOfWeek !== selectedDay) return false;
+        if (!selectedDays.includes(s.dayOfWeek)) return false;
         return (s.teacherId && String(s.teacherId) === String(selectedTeacherId)) ||
           (s.teacherName && s.teacherName.trim().toLowerCase() === tName);
       })
       .sort((a, b) => (parseTimeToMinutes(a.startTime) || 0) - (parseTimeToMinutes(b.startTime) || 0));
-  }, [selectedTeacherId, selectedDay, schedules, teachers]);
+  }, [selectedTeacherId, selectedDays, schedules, teachers]);
 
   // ── Real-time Active Conflict Detection for the Current Form Input ───────────
   const activeConflict = useMemo(() => {
-    if ((!selectedDay && !applyAllWeekdays) || !startTime || !endTime) return null;
+    if (selectedDays.length === 0 || !startTime || !endTime) return null;
 
     const newStart = parseTimeToMinutes(startTime);
     const newEnd = parseTimeToMinutes(endTime);
     if (newStart === null || newEnd === null || newStart >= newEnd) return null;
 
     const isBreak = scheduleType !== 'academic';
-    const targetDays = applyAllWeekdays ? DAYS_OF_WEEK : [selectedDay];
+    const targetDays = selectedDays;
 
     const matchedTeacher = !isBreak ? teachers.find(t => String(t.id) === String(selectedTeacherId)) : null;
     const matchedSec = sections.find(s => String(s.id) === String(selectedSectionId));
@@ -323,9 +462,22 @@ export function SchedulesTab() {
       : null;
     const targetRoom = room ? room.trim().toLowerCase() : null;
 
+    const targetYear = matchedSec?.schoolYear || null;
+    const targetSemester = matchedSec?.semester || null;
+    const isBreakEntry = (item) =>
+      item.subjectCode === 'BREAK' ||
+      item.subjectCode === 'HEALTH-BREAK' ||
+      item.subjectCode === 'LUNCH-BREAK' ||
+      item.teacherName === 'No Teacher' ||
+      item.teacherName === '—' ||
+      (item.subjectName && (item.subjectName.toLowerCase().includes('break') || item.subjectName.toLowerCase().includes('recess')));
+
     for (const day of targetDays) {
       for (const s of schedules) {
+        if (editingScheduleId && Number(s.id) === Number(editingScheduleId)) continue;
         if (s.dayOfWeek !== day) continue;
+        if (targetYear && s.schoolYear && s.schoolYear !== targetYear) continue;
+        if (targetSemester && s.semester && s.semester !== targetSemester) continue;
 
         const existStart = parseTimeToMinutes(s.startTime);
         const existEnd = parseTimeToMinutes(s.endTime);
@@ -335,8 +487,10 @@ export function SchedulesTab() {
         const hasOverlap = Math.max(newStart, existStart) < Math.min(newEnd, existEnd);
         if (!hasOverlap) continue;
 
+        const existingIsBreak = isBreakEntry(s);
+
         // 1. Teacher Conflict (only for classes with teachers)
-        if (!isBreak && matchedTeacher && s.teacherName && s.teacherName !== 'No Teacher' && s.teacherName !== '—') {
+        if (!isBreak && !existingIsBreak && matchedTeacher && s.teacherName && s.teacherName !== 'No Teacher' && s.teacherName !== '—') {
           const isSameTeacherId = s.teacherId && String(s.teacherId) === String(selectedTeacherId);
           const isSameTeacherName = s.teacherName && s.teacherName.trim().toLowerCase() === targetTeacherName;
           if (isSameTeacherId || isSameTeacherName) {
@@ -351,9 +505,10 @@ export function SchedulesTab() {
 
         // 2. Section Conflict: Section cannot have two classes or breaks at the same time
         if (matchedSec) {
-          const isSameSecId = s.sectionId && String(s.sectionId) === String(selectedSectionId);
-          const isSameSecName = targetSectionName && s.sectionName && s.sectionName.trim().toLowerCase().includes(matchedSec.code.toLowerCase());
-          if (isSameSecId || isSameSecName) {
+          const isSameSection = s.sectionId
+            ? String(s.sectionId) === String(selectedSectionId)
+            : Boolean(targetSectionName && s.sectionName && s.sectionName.trim().toLowerCase() === targetSectionName);
+          if (isSameSection) {
             const teacherNote = s.teacherName && s.teacherName !== 'No Teacher' && s.teacherName !== '—' ? ` with ${s.teacherName}` : '';
             return {
               type: "section",
@@ -364,8 +519,8 @@ export function SchedulesTab() {
           }
         }
 
-        // 3. Room Conflict: Room cannot be occupied by multiple activities simultaneously
-        if (targetRoom && s.room && s.room.trim().toLowerCase() === targetRoom) {
+        // 3. Room Conflict: Room cannot be occupied by multiple academic classes simultaneously
+        if (!isBreak && !existingIsBreak && targetRoom && s.room && s.room.trim().toLowerCase() === targetRoom) {
           return {
             type: "room",
             title: "Room Booking Conflict",
@@ -377,7 +532,7 @@ export function SchedulesTab() {
     }
 
     return null;
-  }, [selectedDay, applyAllWeekdays, startTime, endTime, selectedTeacherId, selectedSectionId, room, schedules, teachers, sections, scheduleType]);
+  }, [selectedDays, startTime, endTime, selectedTeacherId, selectedSectionId, room, schedules, teachers, sections, scheduleType, editingScheduleId]);
 
   // Handle schedule creation
   const handleScheduleSubmit = async (e) => {
@@ -390,16 +545,16 @@ export function SchedulesTab() {
 
     const isBreak = scheduleType !== 'academic';
 
-    if (!isBreak && !selectedSubjectId) {
-      toast.error("Please select a subject");
+    if (!isBreak && !selectedSubjectId && !subjectQuery.trim()) {
+      toast.error("Please select or type a subject");
       return;
     }
     if (!isBreak && !selectedTeacherId) {
       toast.error("Please select a teacher");
       return;
     }
-    if (!applyAllWeekdays && !selectedDay) {
-      toast.error("Please select a day of the week or check 'All Weekdays'");
+    if (selectedDays.length === 0) {
+      toast.error("Please select at least one day");
       return;
     }
 
@@ -423,7 +578,7 @@ export function SchedulesTab() {
 
     const subjName = isBreak
       ? (scheduleType === 'health_break' ? 'Health Break' : 'Lunch Break')
-      : (matchedSubj ? (matchedSubj.description || matchedSubj.code) : "Subject");
+      : (matchedSubj ? (matchedSubj.name || matchedSubj.description || matchedSubj.code) : (subjectQuery.trim() || "Subject"));
     const secName = matchedSec
       ? `Grade ${matchedSec.yearLevel} - ${matchedSec.code}`
       : "Section";
@@ -440,8 +595,8 @@ export function SchedulesTab() {
         gradeLevel: matchedSec ? `Grade ${matchedSec.yearLevel}` : null,
         teacherId: matchedTeacher?.id || null,
         teacherName: teacherName,
-        dayOfWeek: applyAllWeekdays ? 'All Weekdays' : selectedDay,
-        days: applyAllWeekdays ? DAYS_OF_WEEK : [selectedDay],
+        dayOfWeek: selectedDays[0],
+        days: selectedDays,
         startTime,
         endTime,
         room: room || matchedSec?.room || null,
@@ -450,19 +605,26 @@ export function SchedulesTab() {
         isBreak: isBreak,
       };
 
-      const res = await fetch(`${API}/academic/schedules`, {
-        method: "POST",
+      const isEditing = Boolean(editingScheduleId);
+      const url = isEditing
+        ? `${API}/academic/schedules/${editingScheduleId}`
+        : `${API}/academic/schedules`;
+      const res = await fetch(url, {
+        method: isEditing ? "PUT" : "POST",
         headers: tok(),
         body: JSON.stringify(payload),
       });
 
-      const resData = await res.json();
-      if (!res.ok) throw new Error(resData.error || "Failed to schedule");
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(resData.error || resData.message || (isEditing ? "Failed to update schedule" : "Failed to schedule"));
 
-      toast.success(resData.message || `Scheduled ${subjName} for ${secName}!`);
+      toast.success(resData.message || (isEditing ? `Updated ${subjName} for ${secName}!` : `Scheduled ${subjName} for ${secName}!`));
       
-      // Add to local state immediately
-      if (Array.isArray(resData.schedules)) {
+      // Update local state immediately
+      if (isEditing && resData.schedule) {
+        setSchedules(prev => prev.map(item => Number(item.id) === Number(editingScheduleId) ? resData.schedule : item));
+        setEditingScheduleId(null);
+      } else if (Array.isArray(resData.schedules)) {
         setSchedules(prev => [...prev, ...resData.schedules]);
       } else if (resData.schedule) {
         setSchedules(prev => [...prev, resData.schedule]);
@@ -473,16 +635,71 @@ export function SchedulesTab() {
       // Clear input fields
       if (!isBreak) {
         setSelectedSubjectId("");
+        setSubjectQuery("");
+        setSubjectOpen(false);
         setSelectedTeacherId("");
       }
-      setSelectedDay("");
-      setApplyAllWeekdays(false);
-      setRoom("");
+      setSelectedDays([]);
     } catch (err) {
       toast.error(err.message || "Failed to save schedule");
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleStartEditSchedule = (item, e) => {
+    if (e) e.stopPropagation();
+    const isBreakItem =
+      item.subjectCode === "BREAK" ||
+      item.subjectCode === "HEALTH-BREAK" ||
+      item.subjectCode === "LUNCH-BREAK" ||
+      item.teacherName === "No Teacher" ||
+      item.teacherName === "—" ||
+      (item.subjectName && (item.subjectName.toLowerCase().includes("break") || item.subjectName.toLowerCase().includes("recess")));
+
+    setEditingScheduleId(item.id);
+    if (item.sectionId) {
+      setSelectedSectionId(String(item.sectionId));
+      setSectionFilter(String(item.sectionId));
+    }
+
+    if (isBreakItem) {
+      const isLunch = item.subjectCode === "LUNCH-BREAK" || (item.subjectName && item.subjectName.toLowerCase().includes("lunch"));
+      setScheduleType(isLunch ? "lunch_break" : "health_break");
+      setSelectedSubjectId(isLunch ? "LUNCH_BREAK" : "HEALTH_BREAK");
+      setSubjectQuery("");
+      setSelectedTeacherId("");
+    } else {
+      setScheduleType("academic");
+      const matchedSub =
+        subjects.find(s => item.subjectId && String(s.id) === String(item.subjectId)) ||
+        subjects.find(s => item.subjectCode && String(s.code || "").toLowerCase() === String(item.subjectCode).toLowerCase());
+      if (matchedSub) {
+        setSelectedSubjectId(String(matchedSub.id));
+        setSubjectQuery(`${matchedSub.name || matchedSub.description || matchedSub.code}${matchedSub.code ? ` (${matchedSub.code})` : ""}`);
+      } else {
+        setSelectedSubjectId("");
+        setSubjectQuery(item.subjectName || item.subjectCode || "");
+      }
+      setSelectedTeacherId(item.teacherId ? String(item.teacherId) : "");
+    }
+
+    setSelectedDays(item.dayOfWeek ? [item.dayOfWeek] : []);
+    setStartTime(item.startTime || "7:30 AM");
+    setEndTime(item.endTime || "8:30 AM");
+    setRoom(item.room || "");
+    setSubjectOpen(false);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingScheduleId(null);
+    setScheduleType("academic");
+    setSelectedSubjectId("");
+    setSubjectQuery("");
+    setSelectedTeacherId("");
+    setSelectedDays([]);
+    setStartTime("7:30 AM");
+    setEndTime("8:30 AM");
   };
 
   // Delete a schedule
@@ -495,11 +712,15 @@ export function SchedulesTab() {
         method: "DELETE",
         headers: tok(),
       });
-      if (!res.ok) throw new Error("Failed to delete");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || "Failed to delete schedule");
       toast.success("Schedule removed successfully");
-      setSchedules(prev => prev.filter(s => s.id !== id));
-    } catch {
-      toast.error("Failed to delete schedule");
+      setSchedules(prev => prev.filter(s => Number(s.id) !== Number(id)));
+      if (Number(editingScheduleId) === Number(id)) {
+        handleCancelEdit();
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to delete schedule");
     }
   };
 
@@ -549,6 +770,22 @@ export function SchedulesTab() {
         {/* ── LEFT PANEL: Scheduling Form (lg:col-span-4) ─────── */}
         <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-5 sticky top-20">
           <form onSubmit={handleScheduleSubmit} className="space-y-4">
+            {editingScheduleId && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+                <span className="flex items-center gap-1.5">
+                  <Pencil size={13} className="text-amber-600" />
+                  Editing scheduled item
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="text-xs font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
             {/* 1. Grade and Section (above Subject) */}
             <div>
               <label className="block text-sm font-semibold text-gray-800 mb-1.5">
@@ -617,27 +854,106 @@ export function SchedulesTab() {
             {/* Academic Mode: Subject & Teacher Selection */}
             {scheduleType === "academic" ? (
               <>
-                {/* 2. Subject (filtered for selected section) */}
-                <div>
+                {/* 2. Subject (searchable & typeable combobox) */}
+                <div ref={subjectBoxRef} className="relative">
                   <label className="block text-sm font-semibold text-gray-800 mb-1.5">
                     Subject
                   </label>
-                  <select
-                    value={selectedSubjectId}
-                    onChange={(e) => setSelectedSubjectId(e.target.value)}
-                    required
-                    className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white font-medium text-gray-800 shadow-xs"
-                  >
-                    <option value="">Select Subject</option>
-                    {filteredSubjects.map((sub) => (
-                      <option key={sub.id} value={sub.id}>
-                        {sub.description || sub.code} {sub.code ? `(${sub.code})` : ""}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={subjectQuery}
+                      onFocus={() => setSubjectOpen(true)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSubjectQuery(val);
+                        setSubjectOpen(true);
+                        if (!val.trim()) {
+                          setSelectedSubjectId("");
+                        } else if (selectedSubjectId) {
+                          const current = filteredSubjects.find(s => String(s.id) === String(selectedSubjectId));
+                          const currentLabel = current
+                            ? `${current.name || current.description || current.code}${current.code ? ` (${current.code})` : ""}`
+                            : "";
+                          if (currentLabel.toLowerCase() !== val.trim().toLowerCase()) {
+                            setSelectedSubjectId("");
+                          }
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setSubjectOpen(false);
+                      }}
+                      placeholder="Type or search subject..."
+                      autoComplete="off"
+                      required
+                      className="w-full border border-gray-200 rounded-xl pl-9 pr-14 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white font-medium text-gray-800 shadow-xs"
+                    />
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                      {(subjectQuery || selectedSubjectId) && (
+                        <button
+                          type="button"
+                          onClick={() => selectSubjectOption(null)}
+                          title="Clear subject"
+                          className="p-1 rounded-md hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSubjectOpen(prev => !prev)}
+                        tabIndex={-1}
+                        aria-label="Toggle subject list"
+                        className="p-1 rounded-md hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+                      >
+                        <ChevronDown size={15} className={`transition-transform ${subjectOpen ? "rotate-180" : ""}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {subjectOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto py-1">
+                      {searchedSubjects.length === 0 ? (
+                        <div className="px-3.5 py-2.5 text-xs text-gray-500">
+                          No matching curriculum subject — press Schedule to use &quot;{subjectQuery.trim()}&quot;.
+                        </div>
+                      ) : (
+                        searchedSubjects.map((sub) => {
+                          const isSelected = String(selectedSubjectId) === String(sub.id);
+                          const title = sub.name || sub.description || sub.code;
+                          const assignedTeacher = sub.teacherId
+                            ? teachers.find(t => String(t.id) === String(sub.teacherId))?.name
+                            : null;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => selectSubjectOption(sub)}
+                              className={`w-full text-left px-3.5 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
+                                isSelected
+                                  ? "bg-[#EEF2FF] text-[#001840] font-semibold"
+                                  : "text-gray-700 hover:bg-gray-50"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate">{title}</div>
+                                <div className="text-[11px] text-gray-400 truncate">
+                                  {sub.code && <span className="font-mono">{sub.code}</span>}
+                                  {sub.code && assignedTeacher && " · "}
+                                  {assignedTeacher && <span>{assignedTeacher}</span>}
+                                </div>
+                              </div>
+                              {isSelected && <Check size={14} className="shrink-0 text-[#001840]" />}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {/* 3. Teacher */}
+                {/* 3. Teacher (filtered strictly to assigned subject teacher(s)) */}
                 <div>
                   <label className="block text-sm font-semibold text-gray-800 mb-1.5">
                     Teacher
@@ -645,16 +961,26 @@ export function SchedulesTab() {
                   <select
                     value={selectedTeacherId}
                     onChange={(e) => setSelectedTeacherId(e.target.value)}
+                    disabled={!subjectTeacherState.hasSubject}
                     required
-                    className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white font-medium text-gray-800 shadow-xs"
+                    className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white font-medium text-gray-800 shadow-xs disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
                   >
-                    <option value="">Select Teacher</option>
-                    {teachers.map((t) => (
+                    <option value="">
+                      {!subjectTeacherState.hasSubject
+                        ? "Select a subject first"
+                        : "Select Teacher"}
+                    </option>
+                    {subjectTeacherState.options.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
                       </option>
                     ))}
                   </select>
+                  {subjectTeacherState.hasSubject && !subjectTeacherState.hasAssigned && (
+                    <p className="text-[11px] text-amber-600 mt-1">
+                      No assigned teacher found for this subject — showing all teachers.
+                    </p>
+                  )}
 
                   {/* Teacher Daily Commitment & Load Insight */}
                   {selectedTeacherId && (
@@ -662,7 +988,11 @@ export function SchedulesTab() {
                       <div className="flex items-center justify-between text-gray-700 font-semibold">
                         <span className="flex items-center gap-1 text-[11px] text-gray-700">
                           <Clock size={12} className="text-[#001840]" />
-                          <span>{selectedDay || "Selected Day"} Schedule:</span>
+                          <span>
+                            {selectedDays.length > 0
+                              ? `${selectedDays.map(d => DAY_CHECKBOXES.find(b => b.full === d)?.short || d).join(", ")} Schedule:`
+                              : "Selected Day Schedule:"}
+                          </span>
                         </span>
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-gray-200 text-gray-600 font-medium">
                           {teacherDaySchedules.length} class{teacherDaySchedules.length !== 1 ? 'es' : ''}
@@ -670,7 +1000,7 @@ export function SchedulesTab() {
                       </div>
                       {teacherDaySchedules.length === 0 ? (
                         <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
-                          <CheckCircle2 size={12} /> Completely open on {selectedDay || "this day"}
+                          <CheckCircle2 size={12} /> Completely open on selected day{selectedDays.length > 1 ? "s" : ""}
                         </p>
                       ) : (
                         <div className="space-y-1 pt-0.5 max-h-24 overflow-y-auto">
@@ -719,43 +1049,34 @@ export function SchedulesTab() {
               </div>
             )}
 
-            {/* 4. Day of Week (Monday to Friday or All Weekdays) */}
+            {/* 4. Day of Week Checkboxes (M, T, W, Th, Fri) */}
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-sm font-semibold text-gray-800">
-                  Day of Week
-                </label>
-                <label className="flex items-center gap-1.5 text-xs text-[#001840] font-semibold cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={applyAllWeekdays}
-                    onChange={(e) => setApplyAllWeekdays(e.target.checked)}
-                    className="rounded text-[#001840] focus:ring-0 cursor-pointer"
-                  />
-                  <span>All Weekdays (Mon–Fri)</span>
-                </label>
+              <label className="block text-sm font-semibold text-gray-800 mb-2">
+                Day of Week
+              </label>
+              <div className="grid grid-cols-5 gap-1.5">
+                {DAY_CHECKBOXES.map(({ full, short }) => {
+                  const checked = selectedDays.includes(full);
+                  return (
+                    <label
+                      key={full}
+                      className={`flex items-center justify-center gap-1.5 py-2 px-1.5 rounded-xl border text-xs font-bold cursor-pointer select-none transition-all ${
+                        checked
+                          ? "bg-[#001840] border-[#001840] text-white shadow-xs"
+                          : "bg-white border-gray-200 text-gray-700 hover:border-[#001840]/40 hover:bg-gray-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleDay(full)}
+                        className="w-3.5 h-3.5 rounded accent-[#F5C400] cursor-pointer"
+                      />
+                      <span>{short}</span>
+                    </label>
+                  );
+                })}
               </div>
-
-              {!applyAllWeekdays ? (
-                <select
-                  value={selectedDay}
-                  onChange={(e) => setSelectedDay(e.target.value)}
-                  required={!applyAllWeekdays}
-                  className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white font-medium text-gray-800 shadow-xs"
-                >
-                  <option value="">Select Day</option>
-                  {DAYS_OF_WEEK.map((day) => (
-                    <option key={day} value={day}>
-                      {day}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-xl text-xs text-blue-900 font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 size={14} className="text-blue-700 shrink-0" />
-                  <span>Will be scheduled for Monday through Friday</span>
-                </div>
-              )}
             </div>
 
             {/* 5. Start Time & End Time */}
@@ -792,23 +1113,6 @@ export function SchedulesTab() {
                     </option>
                   ))}
                 </select>
-              </div>
-            </div>
-
-            {/* Optional Room / Venue */}
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">
-                Room / Venue <span className="text-gray-400 font-normal">(Optional)</span>
-              </label>
-              <div className="relative">
-                <MapPin size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder={scheduleType === "academic" ? "e.g. Room 101, Science Lab 2" : "e.g. Canteen, School Grounds"}
-                  value={room}
-                  onChange={(e) => setRoom(e.target.value)}
-                  className="w-full pl-8 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#001840]/20 bg-white"
-                />
               </div>
             </div>
 
@@ -861,7 +1165,12 @@ export function SchedulesTab() {
                   {saving ? (
                     <>
                       <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Scheduling...
+                      {editingScheduleId ? "Updating..." : "Scheduling..."}
+                    </>
+                  ) : editingScheduleId ? (
+                    <>
+                      <CheckCircle2 size={16} />
+                      Update Schedule
                     </>
                   ) : (
                     <>
@@ -896,7 +1205,7 @@ export function SchedulesTab() {
             <div className="flex items-center gap-2">
               <Calendar size={16} className="text-[#001840]" />
               <span className="font-bold text-xs uppercase tracking-wider text-[#001840]">
-                {activeSectionObj ? `Grade ${activeSectionObj.yearLevel} - ${activeSectionObj.code} Timetable` : "Weekly Class Timetable"} (7:30 AM – 5:30 PM)
+                {activeSectionObj ? `Grade ${activeSectionObj.yearLevel} - ${activeSectionObj.code} Timetable` : "Weekly Class Timetable"}
               </span>
             </div>
 
@@ -954,235 +1263,240 @@ export function SchedulesTab() {
                   ))}
                 </select>
               </div>
-
-              {(sectionFilter !== "all" || teacherFilter !== "all" || conflictOnlyFilter) && (
-                <button
-                  onClick={() => {
-                    setSectionFilter("all");
-                    setTeacherFilter("all");
-                    setConflictOnlyFilter(false);
-                  }}
-                  className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
-                  title="Show all sections"
-                >
-                  Show All
-                </button>
-              )}
             </div>
           </div>
 
-          {/* Grid Container */}
+          {/* Official EMC Classroom Schedule Table */}
           <div className="overflow-x-auto p-4">
-            <div className="min-w-[650px]">
-              {/* Grid Header (Time, Mon, Tue, Wed, Thu, Fri) */}
-              <div className="grid grid-cols-6 border-b border-gray-200 bg-gray-100/90 text-gray-700 font-bold text-xs text-center py-2.5 rounded-t-xl">
-                <div>Time</div>
-                {DAY_HEADERS.map((dh) => (
-                  <div key={dh.full}>{dh.short}</div>
-                ))}
+            {/* Adviser Strip */}
+            {activeSectionObj?.instructor && (
+              <div className="mb-2.5 flex items-center justify-end px-1">
+                <div className="text-xs text-gray-600 font-medium">
+                  Adviser: <span className="font-semibold text-[#001840]">{activeSectionObj.instructor}</span>
+                </div>
               </div>
+            )}
 
-              {/* Main Grid Area: 40 rows of 34px height for 15-min intervals */}
-              <div
-                className="relative grid grid-cols-6 border-l border-r border-b border-gray-200 bg-white"
-                style={{
-                  gridTemplateRows: `repeat(${TIME_SLOTS.length - 1}, 34px)`
-                }}
-              >
-                {/* Time Labels (Column 1) */}
-                {TIME_SLOTS.slice(0, -1).map((slot, rIdx) => {
-                  const isHour = slot.endsWith(":00 AM") || slot.endsWith(":00 PM");
-                  const isHalfHour = slot.endsWith(":30 AM") || slot.endsWith(":30 PM");
-                  const isMajor = isHour || isHalfHour;
-                  return (
-                    <div
-                      key={`time-${rIdx}`}
-                      style={{
-                        gridColumn: 1,
-                        gridRow: rIdx + 1
-                      }}
-                      className={`border-r flex items-center justify-center select-none ${
-                        isMajor
-                          ? "border-b border-gray-200 bg-gray-100/90 font-bold text-gray-800 text-[11px]"
-                          : "border-b border-gray-100 bg-gray-50/50 font-medium text-gray-400 text-[9.5px]"
-                      }`}
-                    >
-                      {slot}
-                    </div>
-                  );
-                })}
+            <div className="min-w-[680px]">
+              {(() => {
+                // Build rows: all 11 official EMC time blocks + any legacy custom-time blocks
+                const blockKey = (st, et) => `${parseTimeToMinutes(st)}-${parseTimeToMinutes(et)}`;
+                const rowsMap = new Map();
+                EMC_TIME_BLOCKS.forEach((b) => {
+                  rowsMap.set(blockKey(b.startTime, b.endTime), { ...b, itemsByDay: {} });
+                });
 
-                {/* Empty cell backgrounds for each day column */}
-                {DAYS_OF_WEEK.map((day, dIdx) =>
-                  TIME_SLOTS.slice(0, -1).map((slot, rIdx) => {
-                    const isMajor = slot.endsWith(":00 AM") || slot.endsWith(":00 PM") || slot.endsWith(":30 AM") || slot.endsWith(":30 PM");
-                    return (
-                      <div
-                        key={`cell-${dIdx}-${rIdx}`}
-                        style={{
-                          gridColumn: dIdx + 2,
-                          gridRow: rIdx + 1
-                        }}
-                        className={`border-r border-gray-100/90 hover:bg-gray-50/40 transition-colors ${
-                          isMajor ? "border-b border-gray-200/90" : "border-b border-dashed border-gray-100"
-                        }`}
-                      />
+                displaySchedules.forEach((item) => {
+                  const sMin = parseTimeToMinutes(item.startTime);
+                  const eMin = parseTimeToMinutes(item.endTime);
+                  if (sMin === null || eMin === null || !DAYS_OF_WEEK.includes(item.dayOfWeek)) return;
+                  const exactKey = `${sMin}-${eMin}`;
+                  let targetRow = rowsMap.get(exactKey);
+
+                  // If an item doesn't exactly match a standard block, place it in an overlapping standard block if same startTime, else create a custom row
+                  if (!targetRow) {
+                    const sameStart = [...rowsMap.values()].find(
+                      (r) => parseTimeToMinutes(r.startTime) === sMin
                     );
-                  })
-                )}
+                    if (sameStart && eMin <= parseTimeToMinutes(sameStart.endTime)) {
+                      targetRow = sameStart;
+                    } else {
+                      const compactLabel = `${item.startTime.replace(/\s*(AM|PM)/i, "")} - ${item.endTime.toLowerCase().replace(/\s+/g, "")}`;
+                      targetRow = {
+                        id: `custom-${exactKey}`,
+                        label: compactLabel,
+                        startTime: item.startTime,
+                        endTime: item.endTime,
+                        type: "academic",
+                        itemsByDay: {},
+                      };
+                      rowsMap.set(exactKey, targetRow);
+                    }
+                  }
 
-                {/* Scheduled Class Cards (Adaptive layout based on duration) */}
-                {displaySchedules.map((item) => {
-                  const dayIdx = DAYS_OF_WEEK.indexOf(item.dayOfWeek);
-                  if (dayIdx === -1) return null;
+                  if (!targetRow.itemsByDay[item.dayOfWeek]) {
+                    targetRow.itemsByDay[item.dayOfWeek] = [];
+                  }
+                  targetRow.itemsByDay[item.dayOfWeek].push(item);
+                });
 
-                  const startIdx = timeToIndex(item.startTime);
-                  const endIdx = timeToIndex(item.endTime);
-                  if (startIdx === -1 || endIdx === -1 || startIdx >= endIdx) return null;
+                const sortedRows = [...rowsMap.values()].sort(
+                  (a, b) => (parseTimeToMinutes(a.startTime) ?? 0) - (parseTimeToMinutes(b.startTime) ?? 0)
+                );
 
-                  const span = endIdx - startIdx;
-                  // CSS Grid 1-based indexing
-                  const colStart = dayIdx + 2;
-                  const rowStart = startIdx + 1;
-                // Determine if this schedule item is a break (health/lunch) for sizing
-                const isBreakItem = item.subjectCode === 'BREAK' ||
-                  item.subjectCode === 'HEALTH-BREAK' ||
-                  item.subjectCode === 'LUNCH-BREAK' ||
-                  item.teacherName === 'No Teacher' ||
-                  item.teacherName === '—' ||
-                  (item.subjectName && (item.subjectName.toLowerCase().includes('break') || item.subjectName.toLowerCase().includes('recess')));
-                const minSpan = isBreakItem ? Math.max(span, 2) : span;
-                const rowEnd = rowStart + minSpan;
-                const hasConflict = conflictedScheduleIds.has(item.id);
+                return (
+                  <table className="w-full border-collapse border border-slate-400 text-center table-fixed">
+                    <thead>
+                      <tr className="bg-[#A8B5C4] text-[#001840]">
+                        <th className="w-[125px] border border-slate-400 py-2.5 px-2 text-xs font-bold">
+                          Time
+                        </th>
+                        {DAY_HEADERS.map((dh) => (
+                          <th key={dh.full} className="border border-slate-400 py-2.5 px-2 text-xs font-bold">
+                            {dh.short}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedRows.map((row) => {
+                        const isBreakRow = row.type === "health_break" || row.type === "lunch_break";
+                        const rowHasAnyItems = DAYS_OF_WEEK.some((d) => (row.itemsByDay[d] || []).length > 0);
+                        const isVacantRow = !isBreakRow && !rowHasAnyItems;
 
+                        return (
+                          <tr
+                            key={row.id}
+                            className={
+                              isBreakRow
+                                ? "bg-[#D9BE96]/75"
+                                : isVacantRow
+                                  ? "bg-[#BCC6D2]/60"
+                                  : "bg-[#E6ECEF]/55"
+                            }
+                          >
+                            {/* Time Column */}
+                            <td className="border border-slate-400 px-2 py-3 text-[11.5px] font-semibold text-gray-800 whitespace-nowrap bg-[#D3DCE6]/70">
+                              {row.label}
+                            </td>
 
+                            {/* Monday - Friday Cells */}
+                            {DAYS_OF_WEEK.map((day) => {
+                              const cellItems = row.itemsByDay[day] || [];
+                              const isSelectedSlot =
+                                !isBreakRow &&
+                                selectedDays.includes(day) &&
+                                startTime === row.startTime &&
+                                endTime === row.endTime;
 
-                  const isLunch = item.subjectCode === 'LUNCH-BREAK' || (item.subjectName && item.subjectName.toLowerCase().includes('lunch'));
+                              return (
+                                <td
+                                  key={`${row.id}-${day}`}
+                                  onClick={() => {
+                                    if (cellItems.length === 0) {
+                                      handleSelectTimetableCell(row, day);
+                                    }
+                                  }}
+                                  title={
+                                    cellItems.length === 0
+                                      ? `Click to schedule ${day} (${row.label})`
+                                      : undefined
+                                  }
+                                  className={`border border-slate-400 px-1.5 py-2 align-middle relative transition-colors ${
+                                    cellItems.length === 0
+                                      ? isBreakRow
+                                        ? "cursor-pointer hover:bg-[#D9BE96]"
+                                        : "cursor-pointer hover:bg-blue-50/80"
+                                      : ""
+                                  } ${isSelectedSlot ? "ring-2 ring-inset ring-[#001840] bg-blue-50/70" : ""}`}
+                                >
+                                  {cellItems.length === 0 ? (
+                                    isBreakRow ? (
+                                      <span className="text-xs font-medium text-amber-950/75 select-none">
+                                        {row.breakTitle}
+                                      </span>
+                                    ) : (
+                                      <div className="min-h-[34px] flex items-center justify-center">
+                                        <span className="text-[10px] text-gray-400 opacity-0 hover:opacity-100 select-none">
+                                          + Add
+                                        </span>
+                                      </div>
+                                    )
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      {cellItems.map((item) => {
+                                        const isBreakItem =
+                                          item.subjectCode === "BREAK" ||
+                                          item.subjectCode === "HEALTH-BREAK" ||
+                                          item.subjectCode === "LUNCH-BREAK" ||
+                                          item.teacherName === "No Teacher" ||
+                                          item.teacherName === "—" ||
+                                          (item.subjectName &&
+                                            (item.subjectName.toLowerCase().includes("break") ||
+                                              item.subjectName.toLowerCase().includes("recess")));
+                                        const hasConflict = conflictedScheduleIds.has(item.id);
 
-                  return (
-                    <div
-                      key={item.id}
-                      style={{
-                        gridColumn: colStart,
-                        gridRow: `${rowStart} / ${rowEnd}`,
-                        zIndex: hasConflict ? 15 : 10
-                      }}
-                      className="p-0.5"
-                    >
-                      <div
-                        className={`h-full w-full rounded-lg text-center flex flex-col justify-center items-center shadow-xs transition-all relative group overflow-hidden ${
-                          span === 1 ? "p-1 px-2" : "p-2"
-                        } ${
-                          hasConflict
-                            ? 'bg-red-50 hover:bg-red-100 border-2 border-red-400 text-red-950 shadow-sm'
-                            : isBreakItem
-                              ? isLunch
-                                ? 'bg-[#ffedd5] hover:bg-[#fed7aa] border border-[#f97316]/50 text-orange-950'
-                                : 'bg-[#fef3c7] hover:bg-[#fde68a] border border-[#f59e0b]/50 text-amber-950'
-                              : 'bg-[#dcfce7] hover:bg-[#bbf7d0] border border-[#86efac]'
-                        }`}
-                      >
-                        {/* Conflict Warning Chip if overlapping (only when span >= 2) */}
-                        {hasConflict && span >= 2 && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 mb-0.5 rounded text-[9px] font-bold bg-red-600 text-white shadow-xs">
-                            <AlertTriangle size={9} /> Conflict Overlap
-                          </span>
-                        )}
+                                        return (
+                                          <div
+                                            key={item.id}
+                                            className={`relative group rounded-md px-1 py-1 transition-all ${
+                                              hasConflict
+                                                ? "bg-red-100/90 border border-red-400 text-red-950"
+                                                : isBreakItem
+                                                  ? "text-amber-950"
+                                                  : "hover:bg-white/70"
+                                            }`}
+                                          >
+                                            {hasConflict && (
+                                              <div className="inline-flex items-center gap-0.5 text-[9px] font-bold text-red-700 mb-0.5">
+                                                <AlertTriangle size={9} /> Conflict
+                                              </div>
+                                            )}
 
-                        {/* ── CARD CONTENT: Adaptive by Duration (span) ────────────────── */}
-                        {span === 1 ? (
-                          /* 15-Minute Slot: Single horizontal row, fully legible */
-                          <div className="w-full h-full flex items-center justify-between gap-1.5 px-1 min-w-0">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              {isBreakItem && (
-                                isLunch ? <Utensils size={13} className="text-orange-700 shrink-0" /> : <Coffee size={13} className="text-amber-700 shrink-0" />
-                              )}
-                              {hasConflict && <AlertTriangle size={11} className="text-red-600 shrink-0" />}
-                              <span className={`font-bold text-xs truncate ${
-                                hasConflict ? 'text-red-950 font-black' : isBreakItem ? (isLunch ? 'text-orange-950 font-black' : 'text-amber-950 font-black') : 'text-gray-900'
-                              }`}>
-                                {item.subjectName}
-                              </span>
-                            </div>
-                            <span className={`text-[10px] font-bold shrink-0 ${
-                              hasConflict ? 'text-red-800' : isBreakItem ? (isLunch ? 'text-orange-900' : 'text-amber-900') : 'text-emerald-800'
-                            }`}>
-                              {item.startTime}–{item.endTime}
-                            </span>
-                          </div>
-                        ) : isBreakItem ? (
-                          /* Break Slot (30+ Minutes): Dedicated clean layout without redundant 'No Teacher' text */
-                          <div className="flex flex-col items-center justify-center gap-0.5 w-full px-1">
-                            <div className="flex items-center justify-center gap-1.5">
-                              {isLunch ? <Utensils size={14} className="text-orange-700 shrink-0" /> : <Coffee size={14} className="text-amber-700 shrink-0" />}
-                              <p className={`font-black text-xs leading-tight truncate ${isLunch ? 'text-orange-950' : 'text-amber-950'}`}>
-                                {item.subjectName}
-                              </p>
-                            </div>
-                            <p className={`text-[10.5px] font-bold leading-tight mt-0.5 ${isLunch ? 'text-orange-900' : 'text-amber-900'}`}>
-                              {item.startTime} – {item.endTime}
-                            </p>
-                            {span >= 3 && (
-                              <p className={`text-[10px] font-medium leading-tight truncate mt-0.5 ${isLunch ? 'text-orange-800' : 'text-amber-800'}`}>
-                                {item.sectionName}
-                              </p>
-                            )}
-                            {item.room && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded font-mono bg-white/70 text-gray-700 mt-0.5">
-                                {item.room}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          /* Academic Class (30+ Minutes) */
-                          <>
-                            {/* Subject in bold */}
-                            <div className="flex items-center justify-center gap-1 w-full px-1">
-                              <p className={`font-bold text-xs leading-tight truncate ${hasConflict ? 'text-red-900 font-extrabold' : 'text-gray-900'}`}>
-                                {item.subjectName}
-                              </p>
-                            </div>
+                                            {isBreakItem ? (
+                                              <div className="text-xs font-semibold text-amber-950 leading-snug">
+                                                {item.subjectName}
+                                              </div>
+                                            ) : (
+                                              <>
+                                                <div
+                                                  title={item.subjectName || item.subjectCode}
+                                                  className="text-[11.5px] font-extrabold uppercase tracking-tight text-gray-950 leading-tight break-words"
+                                                >
+                                                  {item.subjectCode || item.subjectName}
+                                                </div>
+                                                {item.teacherName && (
+                                                  <div className="text-[11px] italic text-gray-800 leading-tight mt-0.5 truncate">
+                                                    {item.teacherName}
+                                                  </div>
+                                                )}
+                                                {sectionFilter === "all" && item.sectionName && (
+                                                  <div className="text-[9.5px] font-semibold text-[#102A71] mt-0.5 truncate">
+                                                    {item.sectionName}
+                                                  </div>
+                                                )}
+                                              </>
+                                            )}
 
-                            {/* Grade and Section */}
-                            <p className={`text-[11px] font-medium leading-tight truncate w-full mt-0.5 px-1 ${hasConflict ? 'text-red-800' : 'text-gray-800'}`}>
-                              {item.sectionName}
-                            </p>
-
-                            {/* Teacher Name */}
-                            {span >= 3 && item.teacherName && (
-                              <p className={`text-[11px] leading-tight truncate w-full px-1 ${hasConflict ? 'text-red-700 font-bold' : 'text-gray-700'}`}>
-                                {item.teacherName}
-                              </p>
-                            )}
-
-                            {/* Time range */}
-                            <p className={`text-[10px] font-semibold mt-0.5 ${hasConflict ? 'text-red-700' : 'text-gray-600'}`}>
-                              {item.startTime}–{item.endTime}
-                            </p>
-
-                            {/* Room if present */}
-                            {span >= 3 && item.room && (
-                              <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono mt-0.5 ${hasConflict ? 'bg-white/80 text-red-800 border border-red-200' : 'bg-white/70 text-gray-700'}`}>
-                                {item.room}
-                              </span>
-                            )}
-                          </>
-                        )}
-
-                        {/* Delete Button on hover */}
-                        <button
-                          onClick={(e) => handleDeleteSchedule(item.id, e)}
-                          className="absolute top-1 right-1 p-1 bg-red-100 text-red-600 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-200 cursor-pointer shadow-xs z-20"
-                          title="Remove from schedule"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                                            <div className="absolute top-0.5 right-0.5 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity z-20">
+                                              <button
+                                                type="button"
+                                                onClick={(e) => handleStartEditSchedule(item, e)}
+                                                className="inline-flex items-center justify-center w-6 h-6 bg-amber-100 text-amber-700 rounded-md hover:bg-amber-200 cursor-pointer shadow-xs transition-colors"
+                                                title="Edit schedule"
+                                                aria-label="Edit schedule"
+                                              >
+                                                <Pencil size={11} />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={(e) => handleDeleteSchedule(item.id, e)}
+                                                className="inline-flex items-center justify-center w-6 h-6 bg-red-100 text-red-600 rounded-md hover:bg-red-200 cursor-pointer shadow-xs transition-colors"
+                                                title="Delete schedule"
+                                                aria-label="Delete schedule"
+                                              >
+                                                <Trash2 size={11} />
+                                              </button>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                );
+              })()}
             </div>
+            <p className="mt-2.5 text-[11px] text-gray-400 text-right">
+              Tip: Click any empty cell to auto-fill Day &amp; Time in the scheduler form.
+            </p>
           </div>
         </div>
       </div>

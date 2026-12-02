@@ -1,4 +1,4 @@
-import { ensureAcademicTerms, ensureYearEndGrading, ensureSubjectTeacher, ensureSchoolYearColumns, ensureSectionGradeRangeColumns } from "./services/academicTerms.js";
+import { ensureAcademicTerms, ensureYearEndGrading, ensureSubjectTeacher, ensureSubjectManagementColumns, ensureSchoolYearColumns, ensureSectionGradeRangeColumns } from "./services/academicTerms.js";
 import { documentPublicDirectory } from "./services/documentStorage.js";
 import { protectDocumentUploads } from "./middleware/privateDocuments.js";
 import { initializeAdmission } from "./services/admissionPolicy.js";
@@ -199,6 +199,22 @@ async function addMissingColumns() {
         // Column already exists — ignore
       }
     }
+
+    // Allow duplicate subject codes across curriculum entries by dropping any legacy UNIQUE index on subjects.code
+    try {
+      const [indexes] = await sequelize.query(
+        `SHOW INDEX FROM subjects WHERE Column_name = 'code' AND Non_unique = 0 AND Key_name <> 'PRIMARY'`
+      );
+      const uniqueKeys = [...new Set((indexes || []).map(row => row.Key_name).filter(Boolean))];
+      for (const keyName of uniqueKeys) {
+        const safeKey = String(keyName).replace(/[^a-zA-Z0-9_]/g, '');
+        if (safeKey) {
+          await sequelize.query(`ALTER TABLE subjects DROP INDEX \`${safeKey}\``);
+        }
+      }
+    } catch (_) {
+      // Ignore if table/index does not exist or already dropped
+    }
   } catch (err) {
     console.error('Column migration error:', err.message);
   }
@@ -208,6 +224,7 @@ await addMissingColumns();
 await ensureAcademicTerms(sequelize);
 await ensureYearEndGrading(sequelize);
 await ensureSubjectTeacher(sequelize);
+await ensureSubjectManagementColumns(sequelize);
 await ensureSchoolYearColumns(sequelize);
 await ensureSectionGradeRangeColumns(sequelize);
 await ensureVoiceoverColumns(sequelize);

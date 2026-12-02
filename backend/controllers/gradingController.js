@@ -27,9 +27,17 @@ export const getGradingPeriods = async (req, res) => {
   }
 };
 
+async function isSchoolYearActive(schoolYear) {
+  const [[sy]] = await sequelize.query(
+    "SELECT isActive FROM school_years WHERE year = ? LIMIT 1",
+    { replacements: [schoolYear] }
+  );
+  return Boolean(sy && (sy.isActive === true || Number(sy.isActive) === 1));
+}
+
 /**
  * POST /api/admin/grading-periods/setup
- * Auto-create Q1–Q4 for a school year (idempotent — skips existing ones)
+ * Auto-create FINAL grading period for the active school year (idempotent — skips existing ones)
  */
 export const setupGradingPeriods = async (req, res) => {
   try {
@@ -39,6 +47,8 @@ export const setupGradingPeriods = async (req, res) => {
       const [[sy]] = await sequelize.query("SELECT year FROM school_years WHERE isActive = 1 LIMIT 1");
       if (!sy?.year) return res.status(400).json({ error: 'No active school year found. Provide schoolYear in body.' });
       schoolYear = sy.year;
+    } else if (!(await isSchoolYearActive(schoolYear))) {
+      return res.status(409).json({ error: `School year ${schoolYear} is not active. Activate this school year first to set up year-end grade submissions.` });
     }
 
     const quarters = ['FINAL'];
@@ -70,6 +80,9 @@ export const openGradingPeriod = async (req, res) => {
     if (!period) return res.status(404).json({ error: 'Grading period not found' });
     if (period.quarter !== 'FINAL') return res.status(400).json({ error: 'Only year-end grade submission is supported.' });
     if (period.isOpen) return res.status(400).json({ error: `${period.quarter} is already open` });
+    if (!(await isSchoolYearActive(period.schoolYear))) {
+      return res.status(409).json({ error: `School year ${period.schoolYear} is not active. Activate this school year first to open year-end grade submissions.` });
+    }
 
     await period.update({ isOpen: true, openedAt: new Date(), closedAt: null });
     res.json({ message: `${period.quarter} (${period.schoolYear}) is now open for grade entry.`, period });

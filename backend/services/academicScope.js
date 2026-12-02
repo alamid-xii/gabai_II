@@ -23,9 +23,19 @@ export function assertSectionCompatible(enrollment, section) {
 }
 
 export function subjectMatchesScope(subject, section) {
-  return subject.programCode === section.course && Number(subject.gradeLevel) === Number(section.yearLevel)
-    && (!subject.strand || subject.strand === (section.strand || (section.course === 'JHS' ? 'Regular' : '')))
-    && subject.semester === section.semester;
+  if (subject.programCode !== section.course || Number(subject.gradeLevel) !== Number(section.yearLevel)) {
+    return false;
+  }
+  if (subject.schoolYear && section.schoolYear && subject.schoolYear !== section.schoolYear) {
+    return false;
+  }
+  // JHS subjects apply throughout the entire academic year to all sections of the same grade level (no trimester).
+  if (subject.programCode === 'JHS') {
+    return !subject.strand || subject.strand === (section.strand || 'Regular');
+  }
+  // SHS subjects apply to all sections of the same grade level and exact trimester (Academic Track).
+  return subject.semester === section.semester
+    && (!subject.strand || subject.strand === section.strand);
 }
 
 export function normalizeGradeBound(value) {

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Save, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Save, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { API } from '../../config/api';
 
@@ -53,14 +53,40 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
   } : { ...EMPTY_FORM });
   const [loading, setLoading] = useState(false);
   const [teachers, setTeachers] = useState([]);
+  const [existingSections, setExistingSections] = useState([]);
   const [schoolYears, setSchoolYears] = useState(DEFAULT_SCHOOL_YEARS);
+  const [adviserQuery, setAdviserQuery] = useState(isEdit ? (section.instructor || '') : '');
+  const [adviserOpen, setAdviserOpen] = useState(false);
+  const adviserBoxRef = useRef(null);
 
   const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
   useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (adviserBoxRef.current && !adviserBoxRef.current.contains(e.target)) {
+        setAdviserOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
     fetch(`${API}/admin/teachers`, { headers: authHeaders() })
       .then(r => r.ok ? r.json() : [])
-      .then(data => setTeachers(Array.isArray(data) ? data : []))
+      .then(data => {
+        const list = Array.isArray(data) ? data : [];
+        setTeachers(list);
+        if (isEdit && section?.teacherId) {
+          const matched = list.find(item => String(item.id) === String(section.teacherId));
+          if (matched) setAdviserQuery(matched.name);
+        }
+      })
+      .catch(() => {});
+
+    fetch(`${API}${apiBase}`, { headers: authHeaders() })
+      .then(r => r.ok ? r.json() : [])
+      .then(data => setExistingSections(Array.isArray(data) ? data : []))
       .catch(() => {});
 
     fetch(`${API}/academic/school-years`)
@@ -75,12 +101,86 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
         }
       })
       .catch(() => {});
-  }, [isEdit]);
+  }, [isEdit, apiBase]);
+
+  // Sibling active sections in the same school year (excluding current section when editing)
+  const siblingSections = existingSections.filter(
+    s => String(s.schoolYear || '').trim() === String(form.schoolYear || '').trim() &&
+         (!isEdit || Number(s.id) !== Number(section?.id))
+  );
+
+  const normalizedCode = form.code.trim().toLowerCase();
+  const normalizedRoom = form.room.trim().toLowerCase();
+  const codeConflict = normalizedCode
+    ? siblingSections.find(
+        s => String(s.code || '').trim().toLowerCase() === normalizedCode &&
+             String(s.course || '').trim().toUpperCase() === String(form.course || '').trim().toUpperCase() &&
+             Number(s.yearLevel) === Number(form.yearLevel)
+      )
+    : null;
+  const adviserConflict = form.teacherId
+    ? siblingSections.find(s => Number(s.teacherId || 0) === Number(form.teacherId))
+    : null;
+  const roomConflict = normalizedRoom
+    ? siblingSections.find(s => String(s.room || '').trim().toLowerCase() === normalizedRoom)
+    : null;
+
+  const occupiedAdviserByTeacherId = new Map();
+  for (const s of siblingSections) {
+    if (s.teacherId) occupiedAdviserByTeacherId.set(String(s.teacherId), s.code);
+  }
+
+  const normalizedAdviserQuery = adviserQuery.trim().toLowerCase();
+  const filteredTeachers = teachers
+    .filter(t => {
+      if (!normalizedAdviserQuery) return true;
+      const name = String(t.name || '').toLowerCase();
+      const email = String(t.email || '').toLowerCase();
+      return name.includes(normalizedAdviserQuery) || email.includes(normalizedAdviserQuery);
+    })
+    .sort((a, b) => {
+      const aOccupied = occupiedAdviserByTeacherId.has(String(a.id)) ? 1 : 0;
+      const bOccupied = occupiedAdviserByTeacherId.has(String(b.id)) ? 1 : 0;
+      if (aOccupied !== bOccupied) return aOccupied - bOccupied;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+  const hasUnmatchedAdviserText = Boolean(adviserQuery.trim()) && !form.teacherId;
+
+  const selectAdviser = (teacher) => {
+    if (!teacher) {
+      set('teacherId', '');
+      set('instructor', '');
+      setAdviserQuery('');
+      setAdviserOpen(false);
+      return;
+    }
+    set('teacherId', String(teacher.id));
+    set('instructor', teacher.name);
+    setAdviserQuery(teacher.name);
+    setAdviserOpen(false);
+  };
 
   async function handleSubmit(e) {
     e.preventDefault();
     if (!form.code.trim()) {
       toast.error('Section code is required');
+      return;
+    }
+    if (codeConflict) {
+      toast.error(`Section code "${form.code.trim()}" is already taken for SY ${form.schoolYear}.`);
+      return;
+    }
+    if (hasUnmatchedAdviserText) {
+      toast.error('Please select a class adviser from the list, or clear the field to leave it unassigned.');
+      return;
+    }
+    if (adviserConflict) {
+      toast.error(`This class adviser is already assigned to section ${adviserConflict.code} for SY ${form.schoolYear}.`);
+      return;
+    }
+    if (roomConflict) {
+      toast.error(`Room "${form.room.trim()}" is already occupied by section ${roomConflict.code} for SY ${form.schoolYear}.`);
       return;
     }
     const isSHS = form.course === 'SHS';
@@ -156,7 +256,16 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
               </label>
               <input value={form.code} onChange={e => set('code', e.target.value)} required
                 placeholder="e.g. JHS-7A"
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
+                className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
+                  codeConflict
+                    ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                    : 'border-gray-200 focus:ring-[#001840]/20 focus:border-[#001840]'
+                }`} />
+              {codeConflict && (
+                <p className="text-xs text-red-600 mt-1">
+                  Already taken for SY {form.schoolYear}.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Course / Level</label>
@@ -259,36 +368,146 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
             </div>
           )}
 
-          <div>
+          <div ref={adviserBoxRef} className="relative">
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Class Adviser</label>
-            <select
-              value={form.teacherId}
-              onChange={e => {
-                const val = e.target.value;
-                set('teacherId', val);
-                if (val) {
-                  const t = teachers.find(item => String(item.id) === String(val));
-                  if (t) set('instructor', t.name);
-                } else {
-                  set('instructor', '');
-                }
-              }}
-              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white">
-              <option value="">— Not yet assigned —</option>
-              {teachers.map(t => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-            <p className="text-xs text-gray-400 mt-1">
-              Class adviser can log in to the Teacher Portal and view this section&apos;s students.
-            </p>
+            <div className="relative">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              <input
+                type="text"
+                value={adviserQuery}
+                onFocus={() => setAdviserOpen(true)}
+                onChange={e => {
+                  const val = e.target.value;
+                  setAdviserQuery(val);
+                  setAdviserOpen(true);
+                  if (!val.trim()) {
+                    set('teacherId', '');
+                    set('instructor', '');
+                  } else if (form.teacherId) {
+                    const current = teachers.find(t => String(t.id) === String(form.teacherId));
+                    if (!current || current.name.toLowerCase() !== val.trim().toLowerCase()) {
+                      set('teacherId', '');
+                      set('instructor', '');
+                    }
+                  }
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Escape') setAdviserOpen(false);
+                }}
+                placeholder="Type teacher name to search..."
+                autoComplete="off"
+                className={`w-full border rounded-lg pl-9 pr-14 py-2 text-sm focus:outline-none focus:ring-2 bg-white ${
+                  adviserConflict || hasUnmatchedAdviserText
+                    ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                    : 'border-gray-200 focus:ring-[#001840]/20 focus:border-[#001840]'
+                }`}
+              />
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                {(adviserQuery || form.teacherId) && (
+                  <button
+                    type="button"
+                    onClick={() => selectAdviser(null)}
+                    title="Clear adviser"
+                    className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAdviserOpen(prev => !prev)}
+                  tabIndex={-1}
+                  aria-label="Toggle teacher list"
+                  className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+                >
+                  <ChevronDown size={15} className={`transition-transform ${adviserOpen ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {adviserOpen && (
+              <div className="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-52 overflow-y-auto py-1">
+                <button
+                  type="button"
+                  onClick={() => selectAdviser(null)}
+                  className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between hover:bg-gray-50 transition-colors ${
+                    !form.teacherId ? 'text-[#001840] font-medium bg-blue-50/40' : 'text-gray-500'
+                  }`}
+                >
+                  <span>— Not yet assigned —</span>
+                  {!form.teacherId && <Check size={14} className="text-[#001840]" />}
+                </button>
+
+                {filteredTeachers.length === 0 ? (
+                  <div className="px-3 py-3 text-xs text-gray-400 text-center">
+                    No matching teachers found
+                  </div>
+                ) : (
+                  filteredTeachers.map(t => {
+                    const occupiedSection = occupiedAdviserByTeacherId.get(String(t.id));
+                    const isOccupied = Boolean(occupiedSection);
+                    const isSelected = String(form.teacherId) === String(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        disabled={isOccupied}
+                        onClick={() => selectAdviser(t)}
+                        className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
+                          isOccupied
+                            ? 'text-gray-400 bg-gray-50/70 cursor-not-allowed'
+                            : isSelected
+                              ? 'bg-[#EEF2FF] text-[#001840] font-medium'
+                              : 'text-gray-700 hover:bg-gray-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate">{t.name}</div>
+                          {t.email && <div className="text-[11px] text-gray-400 truncate">{t.email}</div>}
+                        </div>
+                        {isOccupied ? (
+                          <span className="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-gray-200/80 text-gray-600">
+                            Assigned to {occupiedSection}
+                          </span>
+                        ) : isSelected ? (
+                          <Check size={14} className="shrink-0 text-[#001840]" />
+                        ) : null}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {adviserConflict ? (
+              <p className="text-xs text-red-600 mt-1">
+                Already assigned to section {adviserConflict.code} for SY {form.schoolYear}.
+              </p>
+            ) : hasUnmatchedAdviserText ? (
+              <p className="text-xs text-amber-600 mt-1">
+                Select a teacher from the dropdown list, or clear to leave unassigned.
+              </p>
+            ) : (
+              <p className="text-xs text-gray-400 mt-1">
+                Class adviser can log in to the Teacher Portal and view this section&apos;s students.
+              </p>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Room</label>
             <input value={form.room} onChange={e => set('room', e.target.value)}
               placeholder="e.g. Room 101"
-              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
+              className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
+                roomConflict
+                  ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                  : 'border-gray-200 focus:ring-[#001840]/20 focus:border-[#001840]'
+              }`} />
+            {roomConflict && (
+              <p className="text-xs text-red-600 mt-1">
+                Already occupied by section {roomConflict.code} for SY {form.schoolYear}.
+              </p>
+            )}
           </div>
 
           <div className="flex gap-3 pt-2">
@@ -296,7 +515,7 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
               className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
               Cancel
             </button>
-            <button type="submit" disabled={loading}
+            <button type="submit" disabled={loading || Boolean(codeConflict || adviserConflict || roomConflict)}
               className="flex-1 px-4 py-2.5 bg-[#001840] text-white rounded-lg text-sm font-semibold hover:bg-[#002a6e] transition-colors disabled:opacity-60 flex items-center justify-center gap-2">
               <Save size={14} />
               {loading ? 'Saving...' : isEdit ? 'Save Changes' : 'Create Section'}

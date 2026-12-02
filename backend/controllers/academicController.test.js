@@ -9,24 +9,38 @@ sequelize.authenticate = authenticate;
 const response = () => ({ code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
 const tx = { LOCK: { UPDATE: 'UPDATE' } };
 
-test('school years require consecutive years and cannot be made active through creation', async () => {
+test('school years require consecutive years within valid range and cannot be made active through creation', async () => {
   const original = SchoolYear.create;
   try {
+    const created = [];
     SchoolYear.create = async body => {
-      assert.deepEqual(body, {
-        year: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
+      created.push(body);
+      return body;
+    };
+    const nowYear = new Date().getFullYear();
+    for (const year of ['', '2026', '2026-2028', 2026, `${nowYear - 10}-${nowYear - 9}`, `${nowYear + 20}-${nowYear + 21}`]) {
+      const res = response(); await createSchoolYear({ body: { year } }, res); assert.equal(res.code, 400);
+    }
+    const currentYear = `${nowYear}-${nowYear + 1}`;
+    const res1 = response(); await createSchoolYear({ body: { year: ` ${currentYear} `, isActive: true } }, res1); assert.equal(res1.code, 201);
+    const nextYear = `${nowYear + 1}-${nowYear + 2}`;
+    const res2 = response(); await createSchoolYear({ body: { year: nextYear, startMonth: 8, endMonth: 5, isActive: true } }, res2); assert.equal(res2.code, 201);
+    assert.deepEqual(created, [
+      {
+        year: currentYear,
         startMonth: 6,
         endMonth: 3,
         activeEnrollmentTypes: { new: true, old: true, transferee: true, returnee: true },
         isActive: false,
-      });
-      return body;
-    };
-    for (const year of ['', '2026', '2026-2028', 2026]) {
-      const res = response(); await createSchoolYear({ body: { year } }, res); assert.equal(res.code, 400);
-    }
-    const currentYear = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`;
-    const res = response(); await createSchoolYear({ body: { year: ` ${currentYear} `, isActive: true } }, res); assert.equal(res.code, 201);
+      },
+      {
+        year: nextYear,
+        startMonth: 8,
+        endMonth: 5,
+        activeEnrollmentTypes: { new: true, old: true, transferee: true, returnee: true },
+        isActive: false,
+      },
+    ]);
   } finally { SchoolYear.create = original; }
 });
 test('activating a nonexistent year never deactivates the existing year', async () => {
@@ -78,16 +92,76 @@ test('submission progress counts only the selected school year and returns numer
 test('subject teacher assignment requires an active teacher account and persists its ID', async () => {
   const { User } = await import('../models/userModel.js');
   const { Subject } = await import('../models/subjectModel.js');
-  const originals = { findOne: User.findOne, create: Subject.create, findByPk: Subject.findByPk };
+  const originals = { findOne: User.findOne, create: Subject.create, findByPk: Subject.findByPk, findAll: Subject.findAll, syFindOne: SchoolYear.findOne };
   try {
     let available = false, written;
     User.findOne = async ({ where }) => { assert.deepEqual(where, { id: 7, role: 'teacher', isActive: true }); return available ? { id: 7, name: 'Teacher' } : null; };
-    Subject.create = async input => { written = input; return input; };
-    const body = { code: 'MATH7', description: 'Math 7', units: 1, programCode: 'JHS', gradeLevel: 7, semester: '1st Trimester', teacherId: '7' };
+    SchoolYear.findOne = async () => ({ year: '2026-2027' });
+    Subject.findAll = async () => [];
+    Subject.create = async input => { written = input; return { id: 1, ...input }; };
+    const body = { code: 'MATH7', name: 'Math 7', programCode: 'JHS', gradeLevel: 7, teacherId: '7' };
     const denied = response(); await createSubject({ body }, denied); assert.equal(denied.code, 400); assert.equal(written, undefined);
     available = true;
     const allowed = response(); await createSubject({ body }, allowed); assert.equal(allowed.code, 201); assert.equal(written.teacherId, 7);
-    Subject.findByPk = async () => ({ update: async input => { written = input; } });
+    assert.equal(written.semester, null);
+    assert.equal(written.units, null);
+    Subject.findByPk = async () => ({ id: 1, code: 'MATH7', name: 'Math 7', description: 'Math 7', programCode: 'JHS', gradeLevel: 7, schoolYear: '2026-2027', teacherId: 7, update: async input => { written = input; } });
     const cleared = response(); await updateSubject({ params: { id: 1 }, body: { teacherId: null } }, cleared); assert.equal(cleared.code, 200); assert.equal(written.teacherId, null);
-  } finally { User.findOne = originals.findOne; Subject.create = originals.create; Subject.findByPk = originals.findByPk; }
+  } finally { User.findOne = originals.findOne; Subject.create = originals.create; Subject.findByPk = originals.findByPk; Subject.findAll = originals.findAll; SchoolYear.findOne = originals.syFindOne; }
+});
+
+test('JHS and SHS subject validation enforces separate rules, no units, and scope-based uniqueness', async () => {
+  const { User } = await import('../models/userModel.js');
+  const { Subject } = await import('../models/subjectModel.js');
+  const originals = { userFindOne: User.findOne, create: Subject.create, findAll: Subject.findAll, syFindOne: SchoolYear.findOne };
+  try {
+    User.findOne = async ({ where }) => ({ id: where.id, name: `Teacher ${where.id}` });
+    SchoolYear.findOne = async () => ({ year: '2026-2027' });
+    const store = [
+      { id: 1, code: 'MATH7', name: 'Mathematics 7', description: 'Mathematics 7', programCode: 'JHS', gradeLevel: 7, track: null, semester: null, schoolYear: '2026-2027', teacherId: 7 },
+      { id: 2, code: 'GENMATH', name: 'General Mathematics', description: 'General Mathematics', programCode: 'SHS', gradeLevel: 11, track: 'Academic Track', semester: '1st Trimester', schoolYear: '2026-2027', teacherId: 8 },
+    ];
+    Subject.findAll = async ({ where }) => store.filter(s =>
+      s.programCode === where.programCode &&
+      s.gradeLevel === where.gradeLevel &&
+      (!where.id || s.id !== Object.values(where.id)[0])
+    );
+    Subject.create = async input => ({ id: store.length + 1, ...input });
+
+    // Missing teacher is rejected
+    const noTeacher = response();
+    await createSubject({ body: { code: 'ENG7', name: 'English 7', programCode: 'JHS', gradeLevel: 7, schoolYear: '2026-2027' } }, noTeacher);
+    assert.equal(noTeacher.code, 400);
+
+    // Duplicate JHS subject code and name are allowed
+    const dupJhs = response();
+    await createSubject({ body: { code: 'MATH7', name: 'Mathematics 7', programCode: 'JHS', gradeLevel: 7, schoolYear: '2026-2027', teacherId: 7 } }, dupJhs);
+    assert.equal(dupJhs.code, 201);
+
+    // JHS ignores trimester and stores null units & null semester
+    const okJhs = response();
+    await createSubject({ body: { code: 'SCI7', name: 'Science 7', details: 'Integrated Science', programCode: 'JHS', gradeLevel: 7, semester: '1st Trimester', schoolYear: '2026-2027', teacherId: 7 } }, okJhs);
+    assert.equal(okJhs.code, 201);
+    assert.equal(okJhs.body.semester, null);
+    assert.equal(okJhs.body.track, null);
+    assert.equal(okJhs.body.teacherId, 7);
+    assert.equal('units' in okJhs.body, false);
+
+    // SHS rejects non-Academic Track
+    const badTrack = response();
+    await createSubject({ body: { code: 'TVL11', name: 'Cookery', programCode: 'SHS', gradeLevel: 11, track: 'TVL Track', semester: '1st Trimester', schoolYear: '2026-2027', teacherId: 8 } }, badTrack);
+    assert.equal(badTrack.code, 400);
+
+    // Duplicate SHS subject code and name are allowed
+    const dupShs = response();
+    await createSubject({ body: { code: 'GENMATH', name: 'General Mathematics', programCode: 'SHS', gradeLevel: 11, track: 'Academic Track', semester: '1st Trimester', schoolYear: '2026-2027', teacherId: 8 } }, dupShs);
+    assert.equal(dupShs.code, 201);
+
+    // SHS same code in a DIFFERENT trimester is allowed
+    const okShsTrim2 = response();
+    await createSubject({ body: { code: 'GENMATH', name: 'General Mathematics', programCode: 'SHS', gradeLevel: 11, track: 'Academic Track', semester: '2nd Trimester', schoolYear: '2026-2027', teacherId: 8 } }, okShsTrim2);
+    assert.equal(okShsTrim2.code, 201);
+    assert.equal(okShsTrim2.body.track, 'Academic Track');
+    assert.equal(okShsTrim2.body.semester, '2nd Trimester');
+  } finally { User.findOne = originals.userFindOne; Subject.create = originals.create; Subject.findAll = originals.findAll; SchoolYear.findOne = originals.syFindOne; }
 });

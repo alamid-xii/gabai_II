@@ -164,8 +164,9 @@ export const createClassSchedule = async (req, res) => {
         }
 
         // 2. Section / Class Conflict check
-        const isSameSection = (sid && s.sectionId && s.sectionId === sid) ||
-          (s.sectionName && s.sectionName.trim().toLowerCase() === cleanSection);
+        const isSameSection = (sid && s.sectionId)
+          ? s.sectionId === sid
+          : Boolean(s.sectionName && s.sectionName.trim().toLowerCase() === cleanSection);
 
         if (isSameSection) {
           await transaction.rollback(); transaction = null;
@@ -177,8 +178,10 @@ export const createClassSchedule = async (req, res) => {
           });
         }
 
-        // 3. Room Conflict check
-        if (cleanRoom && s.room && s.room.trim().toLowerCase() === cleanRoom) {
+        // 3. Room Conflict check (skip for breaks)
+        const existingIsBreak = ['BREAK', 'HEALTH-BREAK', 'LUNCH-BREAK'].includes(s.subjectCode) ||
+          s.teacherName === 'No Teacher' || s.teacherName === '—';
+        if (!isBreak && !existingIsBreak && cleanRoom && s.room && s.room.trim().toLowerCase() === cleanRoom) {
           await transaction.rollback(); transaction = null;
           return res.status(400).json({
             error: `Room conflict: ${s.room} is already booked for ${s.sectionName} (${s.subjectName}) on ${day} from ${s.startTime} to ${s.endTime}.`,
@@ -235,6 +238,184 @@ export const createClassSchedule = async (req, res) => {
   }
 };
 
+// ── UPDATE a class schedule ──────────────────────────────────────────────────
+export const updateClassSchedule = async (req, res) => {
+  let transaction;
+  try {
+    const { id } = req.params;
+    const existing = await ClassSchedule.findByPk(id);
+    if (!existing) return res.status(404).json({ error: 'Schedule not found' });
+
+    const {
+      subjectId,
+      subjectCode,
+      subjectName,
+      sectionId,
+      sectionName,
+      gradeLevel,
+      teacherId,
+      teacherName,
+      dayOfWeek,
+      startTime,
+      endTime,
+      room,
+      schoolYear,
+      semester,
+      isBreak: explicitBreak
+    } = req.body;
+
+    const isBreak = Boolean(explicitBreak) ||
+      ['health break', 'lunch break', 'recess', 'break'].includes((subjectName || '').trim().toLowerCase()) ||
+      ['BREAK', 'HEALTH-BREAK', 'LUNCH-BREAK'].includes(subjectCode) ||
+      teacherName === 'No Teacher';
+
+    const finalSubjectName = (subjectName ?? existing.subjectName ?? '').trim();
+    const finalSectionName = (sectionName ?? existing.sectionName ?? '').trim();
+    const finalDay = dayOfWeek ?? existing.dayOfWeek;
+    const finalStart = startTime ?? existing.startTime;
+    const finalEnd = endTime ?? existing.endTime;
+    const finalTeacherName = isBreak
+      ? 'No Teacher'
+      : (teacherName ?? existing.teacherName ?? '').trim();
+
+    if (!finalSubjectName) return res.status(400).json({ error: 'Subject / Activity name is required' });
+    if (!finalSectionName) return res.status(400).json({ error: 'Grade and Section is required' });
+    if (!isBreak && !finalTeacherName) return res.status(400).json({ error: 'Teacher is required' });
+    if (!['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].includes(finalDay)) {
+      return res.status(400).json({ error: 'Select a valid weekday.' });
+    }
+
+    const newStart = parseTimeToMinutes(finalStart);
+    const newEnd = parseTimeToMinutes(finalEnd);
+    if (newStart === null || newEnd === null || newStart >= newEnd) {
+      return res.status(400).json({ error: 'End time must be later than start time' });
+    }
+
+    const finalSectionId = sectionId !== undefined ? (sectionId ? parseInt(sectionId) : null) : existing.sectionId;
+    const section = finalSectionId ? await Section.findByPk(finalSectionId) : null;
+    if (finalSectionId && !section) return res.status(404).json({ error: 'Section not found.' });
+
+    const effectiveYear = schoolYear || section?.schoolYear || existing.schoolYear;
+    const effectiveSemester = semester || section?.semester || existing.semester || '1st';
+    const finalTeacherId = isBreak ? null : (teacherId !== undefined ? (teacherId ? parseInt(teacherId) : null) : existing.teacherId);
+
+    if (!isBreak && finalTeacherId) {
+      const teacher = await User.findOne({ where: { id: Number(finalTeacherId), role: 'teacher', isActive: true } });
+      if (!teacher) return res.status(400).json({ error: 'Choose an active teacher.' });
+    }
+
+    transaction = await sequelize.transaction();
+    if (effectiveYear) {
+      await SchoolYear.findOne({ where: { year: effectiveYear }, transaction, lock: transaction.LOCK.UPDATE });
+    }
+
+    const cleanTeacher = (!isBreak && finalTeacherName) ? finalTeacherName.toLowerCase() : null;
+    const cleanSection = finalSectionName.toLowerCase();
+    const finalRoom = room !== undefined ? (room ? room.trim() : null) : existing.room;
+    const cleanRoom = finalRoom ? finalRoom.toLowerCase() : null;
+
+    const existingSchedules = await ClassSchedule.findAll({
+      where: {
+        id: { [Op.ne]: existing.id },
+        dayOfWeek: finalDay,
+        ...(effectiveYear ? { schoolYear: effectiveYear } : {}),
+        [Op.or]: [{ semester: effectiveSemester }, { semester: null }, { semester: '' }]
+      },
+      transaction
+    });
+
+    for (const s of existingSchedules) {
+      const existStart = parseTimeToMinutes(s.startTime);
+      const existEnd = parseTimeToMinutes(s.endTime);
+      if (existStart === null || existEnd === null) continue;
+      if (Math.max(newStart, existStart) >= Math.min(newEnd, existEnd)) continue;
+
+      if (!isBreak && cleanTeacher && s.teacherName && s.teacherName !== 'No Teacher' && s.teacherName !== '—') {
+        const isSameTeacher = (finalTeacherId && s.teacherId && s.teacherId === finalTeacherId) ||
+          (s.teacherName && s.teacherName.trim().toLowerCase() === cleanTeacher);
+        if (isSameTeacher) {
+          await transaction.rollback(); transaction = null;
+          return res.status(400).json({
+            error: `Teacher conflict: ${s.teacherName} is already assigned to ${s.subjectName} (${s.sectionName}) on ${finalDay} from ${s.startTime} to ${s.endTime}.`,
+            conflictType: 'teacher',
+            conflictSchedule: s
+          });
+        }
+      }
+
+      const isSameSection = (finalSectionId && s.sectionId)
+        ? s.sectionId === finalSectionId
+        : Boolean(s.sectionName && s.sectionName.trim().toLowerCase() === cleanSection);
+      if (isSameSection) {
+        await transaction.rollback(); transaction = null;
+        const teacherPart = s.teacherName && s.teacherName !== 'No Teacher' && s.teacherName !== '—' ? ` with ${s.teacherName}` : '';
+        return res.status(400).json({
+          error: `Section conflict: ${s.sectionName} already has ${s.subjectName}${teacherPart} on ${finalDay} from ${s.startTime} to ${s.endTime}.`,
+          conflictType: 'section',
+          conflictSchedule: s
+        });
+      }
+
+      const existingIsBreak = ['BREAK', 'HEALTH-BREAK', 'LUNCH-BREAK'].includes(s.subjectCode) ||
+        s.teacherName === 'No Teacher' || s.teacherName === '—';
+      if (!isBreak && !existingIsBreak && cleanRoom && s.room && s.room.trim().toLowerCase() === cleanRoom) {
+        await transaction.rollback(); transaction = null;
+        return res.status(400).json({
+          error: `Room conflict: ${s.room} is already booked for ${s.sectionName} (${s.subjectName}) on ${finalDay} from ${s.startTime} to ${s.endTime}.`,
+          conflictType: 'room',
+          conflictSchedule: s
+        });
+      }
+    }
+
+    const oldSectionId = existing.sectionId;
+    const oldSubjectCode = existing.subjectCode;
+    const oldYear = existing.schoolYear;
+    const oldSemester = existing.semester;
+
+    const finalSubjectCode = subjectCode !== undefined ? (subjectCode || (isBreak ? 'BREAK' : null)) : existing.subjectCode;
+
+    await existing.update({
+      subjectId: isBreak ? null : (subjectId !== undefined ? (subjectId ? parseInt(subjectId) : null) : existing.subjectId),
+      subjectCode: finalSubjectCode,
+      subjectName: finalSubjectName,
+      sectionId: finalSectionId,
+      sectionName: finalSectionName,
+      gradeLevel: gradeLevel !== undefined ? (gradeLevel || null) : existing.gradeLevel,
+      teacherId: finalTeacherId,
+      teacherName: finalTeacherName,
+      dayOfWeek: finalDay,
+      startTime: finalStart,
+      endTime: finalEnd,
+      room: finalRoom,
+      schoolYear: effectiveYear,
+      semester: effectiveSemester,
+    }, { transaction });
+
+    if (oldSectionId && oldSubjectCode && (oldSectionId !== finalSectionId || oldSubjectCode !== finalSubjectCode)) {
+      await syncSubjectTimetable(oldSectionId, oldSubjectCode, oldYear, oldSemester, transaction);
+    }
+    if (finalSectionId && finalSubjectCode && !isBreak && section && section.schoolYear === effectiveYear && section.semester === effectiveSemester) {
+      await SectionSubjectAssignment.upsert({
+        sectionId: Number(finalSectionId),
+        subjectCode: finalSubjectCode,
+        teacherId: finalTeacherId ? Number(finalTeacherId) : null,
+        instructor: finalTeacherName,
+        schedule: null,
+        room: finalRoom || null
+      }, { transaction });
+      await syncSubjectTimetable(Number(finalSectionId), finalSubjectCode, effectiveYear, effectiveSemester, transaction);
+    }
+
+    await transaction.commit(); transaction = null;
+    res.json({ message: 'Schedule updated successfully!', schedule: existing });
+  } catch (error) {
+    if (transaction && !transaction.finished) await transaction.rollback();
+    console.error('Update class schedule error:', error);
+    res.status(500).json({ error: error.message || 'Failed to update schedule' });
+  }
+};
+
 // ── DELETE a class schedule ──────────────────────────────────────────────────
 export const deleteClassSchedule = async (req, res) => {
   try {
@@ -243,7 +424,9 @@ export const deleteClassSchedule = async (req, res) => {
     if (!item) return res.status(404).json({ error: 'Schedule not found' });
 
     await sequelize.transaction(async transaction => {
-      await SchoolYear.findOne({ where: { year: item.schoolYear }, transaction, lock: transaction.LOCK.UPDATE });
+      if (item.schoolYear) {
+        await SchoolYear.findOne({ where: { year: item.schoolYear }, transaction, lock: transaction.LOCK.UPDATE });
+      }
       await item.destroy({ transaction });
       if (item.sectionId && item.subjectCode) await syncSubjectTimetable(item.sectionId, item.subjectCode, item.schoolYear, item.semester, transaction);
     });

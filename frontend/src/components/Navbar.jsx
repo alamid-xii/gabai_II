@@ -183,7 +183,8 @@ function AdminNavbar({ activeTab, onTabChange }) {
       label: "Enrollment & academics", items: [
         { id: "enrollments", label: "Enrollments", icon: FileText },
         { id: "sections", label: "Section Management", icon: Users },
-        { id: "academic", label: "Academic Setup", icon: BookOpen },
+        { id: "subjects", label: "Subject Management", icon: BookOpen },
+        { id: "academic", label: "Academic Setup", icon: GraduationCap },
         { id: "archives", label: "Archives", icon: Archive },
       ]
     },

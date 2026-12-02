@@ -47,7 +47,7 @@ import {
   getStudentGrades, getSectionGrades
 } from "../controllers/gradingController.js";
 import {
-  getClassSchedules, createClassSchedule, deleteClassSchedule, getStudentSchedule, downloadStudentSchedulePDF
+  getClassSchedules, createClassSchedule, updateClassSchedule, deleteClassSchedule, getStudentSchedule, downloadStudentSchedulePDF
 } from "../controllers/scheduleController.js";
 import enrollmentRoutes from "./enrollmentRoutes.js";
 import adminEnrollmentRoutes from "./adminEnrollmentRoutes.js";
@@ -57,7 +57,7 @@ import sectionRoutes from "./sectionRoutes.js";
 import teacherRoutes from "./teacherRoutes.js";
 import { searchPhLocations } from "../services/phLocationsService.js";
 import {
-  getPrograms, getSubjects, createSubject, updateSubject, deleteSubject,
+  getPrograms, getSubjects, createSubject, updateSubject, deleteSubject, enableSubject,
   getSections, createSection, updateSection, deleteSection,
   getSchoolYears, getActiveSchoolYear, createSchoolYear, setActiveSchoolYear,
   updateSchoolYearEnrollmentTypes, closeSchoolYear
@@ -166,6 +166,7 @@ router.get("/api/academic/subjects", getSubjects);
 router.get("/api/academic/school-years", getSchoolYears);
 router.get("/api/academic/school-years/active", getActiveSchoolYear);
 router.post("/api/admin/academic/subjects", requireAdmin, createSubject);
+router.put("/api/admin/academic/subjects/:id/enable", requireAdmin, enableSubject);
 router.put("/api/admin/academic/subjects/:id", requireAdmin, updateSubject);
 router.delete("/api/admin/academic/subjects/:id", requireAdmin, deleteSubject);
 router.get("/api/admin/academic/sections", requireAdmin, getSections);
@@ -190,6 +191,7 @@ router.get("/api/admin/sections/:sectionId/grades", authenticateToken, requireAd
 // ── Class schedules ──────────────────────────────────────────────────────────
 router.get("/api/academic/schedules", authenticateToken, getClassSchedules);
 router.post("/api/academic/schedules", authenticateToken, requireAdminOrRegistrar, sanitizeBody, createClassSchedule);
+router.put("/api/academic/schedules/:id", authenticateToken, requireAdminOrRegistrar, sanitizeBody, updateClassSchedule);
 router.delete("/api/academic/schedules/:id", authenticateToken, requireAdminOrRegistrar, deleteClassSchedule);
 
 // ── Student schedule ─────────────────────────────────────────────────────────

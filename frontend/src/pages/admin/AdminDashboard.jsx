@@ -22,6 +22,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { Badge } from "../../components/ui/badge";
 import { AcademicSetup } from "../../components/admin/AcademicSetup";
 import { SectionManagement } from "./SectionManagement";
+import { SubjectManagement } from "./SubjectManagement";
 import { useAuth } from "../../contexts/authState";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { Navbar } from "../../components/Navbar";
@@ -193,6 +194,7 @@ export function AdminDashboard({ initialTab = "dashboard" }) {
     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
     { id: "enrollments", label: "Enrollments", icon: FileText },
     { id: "sections", label: "Section Management", icon: Users },
+    { id: "subjects", label: "Subject Management", icon: BookOpen },
     { id: "academic", label: "Academic Setup", icon: BookOpen },
     { id: "archives", label: "Archives", icon: Archive },
     { id: "faqs", label: "Manage FAQs", icon: MessageSquare },
@@ -273,6 +275,7 @@ export function AdminDashboard({ initialTab = "dashboard" }) {
           {activeTab === "users" && <AdminUsers users={users} />}
           {activeTab === "enrollments" && <AdminEnrollmentsView />}
           {activeTab === "sections" && <SectionManagement />}
+          {activeTab === "subjects" && <SubjectManagement />}
           {activeTab === "buildings" && <AdminBuildings buildings={buildings} onRefresh={fetchDashboardData} />}
           {activeTab === "academic" && <AcademicSetup />}
           {activeTab === "archives" && <AdminArchives />}

@@ -11,6 +11,7 @@ import {
   createSection,
   updateSection,
   deleteSection,
+  enableSection,
   getAvailableStudents,
   getAvailableSubjects,
   assignStudentToSection,
@@ -30,6 +31,7 @@ router.use(authenticateToken, requireAdminOrRegistrar);
 // Section CRUD
 router.get('/', getAllSections);
 router.post('/', sanitizeBody, validateSection, createSection);
+router.put('/:id/enable', enableSection);
 router.put('/:id', sanitizeBody, updateSection);
 router.delete('/:id', deleteSection);
 

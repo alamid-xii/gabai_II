@@ -173,13 +173,32 @@ export const assignTeacherToSection = async (req, res) => {
       return res.json({ message: 'Teacher unassigned from section' });
     }
 
+    // Verify section exists
+    const [[targetSection]] = await sequelize.query(
+      `SELECT id, code, schoolYear FROM sections WHERE id = ? AND isActive = 1 LIMIT 1`,
+      { replacements: [sectionId] }
+    );
+    if (!targetSection) {
+      return res.status(404).json({ error: 'Section not found', message: 'Section not found' });
+    }
+
     // Verify teacher exists and has teacher role
     const [[teacher]] = await sequelize.query(
       `SELECT id, name FROM users WHERE id = ? AND role = 'teacher' AND isActive = 1 LIMIT 1`,
       { replacements: [teacherId] }
     );
     if (!teacher) {
-      return res.status(404).json({ error: 'Teacher not found' });
+      return res.status(404).json({ error: 'Teacher not found', message: 'Teacher not found' });
+    }
+
+    // Ensure class adviser is not already assigned to another active section in the same school year
+    const [[conflict]] = await sequelize.query(
+      `SELECT id, code FROM sections WHERE isActive = 1 AND schoolYear = ? AND teacherId = ? AND id <> ? LIMIT 1`,
+      { replacements: [targetSection.schoolYear, teacherId, sectionId] }
+    );
+    if (conflict) {
+      const msg = `Class adviser "${teacher.name}" is already assigned to section ${conflict.code} for SY ${targetSection.schoolYear}.`;
+      return res.status(409).json({ error: msg, message: msg });
     }
 
     await sequelize.query(

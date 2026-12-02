@@ -36,7 +36,7 @@ test('auto enrollment applies a persisted subject teacher override rather than t
     if (sql.includes('SELECT * FROM sections')) return [[section]];
     if (sql.includes('FROM subjects')) {
       assert.ok(sql.includes("u.role = 'teacher' AND u.isActive = 1"));
-      assert.deepEqual(options.replacements, [2, 'JHS', 7, 'Regular', '1st']);
+      assert.deepEqual(options.replacements, [2, 'JHS', 7, 'Regular', '2026-2027', '2026-2027']);
       return [[{ id: 3, code: 'MATH7', description: 'Mathematics', units: 1, defaultTeacherId: 7, defaultTeacherName: 'Default Teacher', assignmentId: 4, assignedTeacherId: 8, assignedTeacherName: 'Section Teacher' }]];
     }
     if (sql.includes('SELECT id FROM enrollment_subjects')) return [[]];
