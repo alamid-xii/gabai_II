@@ -30,11 +30,38 @@ export const getClassSchedules = async (req, res) => {
   }
 };
 
+const DAY_ORDER = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
+const DAY_SHORT = { Monday: 'M', Tuesday: 'T', Wednesday: 'W', Thursday: 'Th', Friday: 'F', Saturday: 'Sat' };
+
+function formatSubjectTimetableText(schedules) {
+  if (!schedules || schedules.length === 0) return null;
+  const sorted = [...schedules].sort((a, b) => {
+    const dayDiff = (DAY_ORDER[a.dayOfWeek] || 99) - (DAY_ORDER[b.dayOfWeek] || 99);
+    if (dayDiff !== 0) return dayDiff;
+    return (parseTimeToMinutes(a.startTime) ?? 0) - (parseTimeToMinutes(b.startTime) ?? 0);
+  });
+
+  // Group days that share the exact same time slot: e.g. "M/T/W/Th 9:45 AM-10:45 AM"
+  const grouped = new Map();
+  for (const item of sorted) {
+    const timeRange = `${item.startTime}-${item.endTime}`;
+    const shortDay = DAY_SHORT[item.dayOfWeek] || item.dayOfWeek;
+    if (!grouped.has(timeRange)) grouped.set(timeRange, []);
+    const daysList = grouped.get(timeRange);
+    if (!daysList.includes(shortDay)) daysList.push(shortDay);
+  }
+
+  const formatted = [...grouped.entries()]
+    .map(([timeRange, daysList]) => `${daysList.join('/')} ${timeRange}`)
+    .join('; ');
+  return formatted ? formatted.slice(0, 255) : null;
+}
+
 async function syncSubjectTimetable(sectionId, subjectCode, schoolYear, semester, transaction) {
   const section = await Section.findByPk(sectionId, { transaction });
   if (!section || section.schoolYear !== schoolYear || section.semester !== semester) return;
   const schedules = await ClassSchedule.findAll({ where: { sectionId, subjectCode, schoolYear, semester }, order: [['dayOfWeek', 'ASC'], ['startTime', 'ASC']], transaction });
-  const text = schedules.map(item => `${item.dayOfWeek} ${item.startTime}-${item.endTime}`).join('; ') || null;
+  const text = formatSubjectTimetableText(schedules);
   const assignment = await SectionSubjectAssignment.findOne({ where: { sectionId, subjectCode }, transaction });
   if (assignment) await assignment.update({ schedule: text }, { transaction });
   await sequelize.query(`UPDATE enrollment_subjects es JOIN enrollment_records er ON er.id = es.enrollmentId

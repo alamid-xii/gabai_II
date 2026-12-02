@@ -59,8 +59,8 @@ export const EnrollmentSubject = sequelize.define("EnrollmentSubject", {
   },
   
   schedule: {
-    type: DataTypes.STRING(100),
-    allowNull: true  // e.g., "MWF 8:00-9:00 AM"
+    type: DataTypes.STRING(255),
+    allowNull: true  // e.g., "M/W/F 8:00 AM-9:00 AM"
   },
   
   instructor: {
