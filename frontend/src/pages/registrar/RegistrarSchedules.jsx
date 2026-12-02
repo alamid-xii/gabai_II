@@ -44,7 +44,23 @@ const DAY_HEADERS = [
 ];
 
 // Official Eastern Mindoro College Classroom Schedule Time Blocks
-const EMC_TIME_BLOCKS = [
+// Grade 7–9 default: Health Break at 8:30 - 8:45am
+const EMC_TIME_BLOCKS_EARLY_BREAK = [
+  { id: "p1", label: "7:30 - 8:30am", startTime: "7:30 AM", endTime: "8:30 AM", type: "academic" },
+  { id: "hb", label: "8:30 - 8:45am", startTime: "8:30 AM", endTime: "8:45 AM", type: "health_break", breakTitle: "Health Break" },
+  { id: "p2", label: "8:45 - 9:45am", startTime: "8:45 AM", endTime: "9:45 AM", type: "academic" },
+  { id: "p3", label: "9:45 - 10:45am", startTime: "9:45 AM", endTime: "10:45 AM", type: "academic" },
+  { id: "p4", label: "10:45 - 11:45am", startTime: "10:45 AM", endTime: "11:45 AM", type: "academic" },
+  { id: "lb", label: "11:45 - 12:30", startTime: "11:45 AM", endTime: "12:30 PM", type: "lunch_break", breakTitle: "Lunch Break" },
+  { id: "p5", label: "12:30 - 1:30pm", startTime: "12:30 PM", endTime: "1:30 PM", type: "academic" },
+  { id: "p6", label: "1:30 - 2:30pm", startTime: "1:30 PM", endTime: "2:30 PM", type: "academic" },
+  { id: "p7", label: "2:30 - 3:30pm", startTime: "2:30 PM", endTime: "3:30 PM", type: "academic" },
+  { id: "p8", label: "3:30 - 4:30pm", startTime: "3:30 PM", endTime: "4:30 PM", type: "academic" },
+  { id: "p9", label: "4:30 - 5:30pm", startTime: "4:30 PM", endTime: "5:30 PM", type: "academic" }
+];
+
+// Grade 10+ default: Health Break at 9:30 - 9:45am
+const EMC_TIME_BLOCKS_LATE_BREAK = [
   { id: "p1", label: "7:30 - 8:30am", startTime: "7:30 AM", endTime: "8:30 AM", type: "academic" },
   { id: "p2", label: "8:30 - 9:30am", startTime: "8:30 AM", endTime: "9:30 AM", type: "academic" },
   { id: "hb", label: "9:30 - 9:45am", startTime: "9:30 AM", endTime: "9:45 AM", type: "health_break", breakTitle: "Health Break" },
@@ -57,6 +73,28 @@ const EMC_TIME_BLOCKS = [
   { id: "p8", label: "3:30 - 4:30pm", startTime: "3:30 PM", endTime: "4:30 PM", type: "academic" },
   { id: "p9", label: "4:30 - 5:30pm", startTime: "4:30 PM", endTime: "5:30 PM", type: "academic" }
 ];
+
+const isEarlyHealthBreakSection = (sectionObj, sectionSchedules = []) => {
+  // Respect existing saved morning blocks first so a section never gets duplicate Health Break rows
+  let hasEarly = false;
+  let hasLate = false;
+  for (const item of sectionSchedules) {
+    const s = parseTimeToMinutes(item.startTime);
+    const e = parseTimeToMinutes(item.endTime);
+    if ((s === 510 && e === 525) || (s === 525 && e === 585)) hasEarly = true; // 8:30-8:45 or 8:45-9:45
+    if ((s === 510 && e === 570) || (s === 570 && e === 585)) hasLate = true;  // 8:30-9:30 or 9:30-9:45
+  }
+  if (hasLate && !hasEarly) return false;
+  if (hasEarly && !hasLate) return true;
+
+  const gradeNum = String(sectionObj?.yearLevel || '').replace(/\D/g, '');
+  return ['7', '8', '9'].includes(gradeNum);
+};
+
+const getEmcTimeBlocks = (sectionObj, sectionSchedules = []) =>
+  isEarlyHealthBreakSection(sectionObj, sectionSchedules)
+    ? EMC_TIME_BLOCKS_EARLY_BREAK
+    : EMC_TIME_BLOCKS_LATE_BREAK;
 
 // Convert standard time string to minutes from midnight (e.g. "7:30 AM" -> 450)
 const parseTimeToMinutes = (timeStr) => {
@@ -121,11 +159,13 @@ export function SchedulesTab() {
     setScheduleType(type);
     setSubjectOpen(false);
     if (type === "health_break") {
+      const formSectionObj = sections.find(s => String(s.id) === String(selectedSectionId)) || activeSectionObj;
+      const earlyBreak = isEarlyHealthBreakSection(formSectionObj);
       setSelectedSubjectId("HEALTH_BREAK");
       setSubjectQuery("");
       setSelectedTeacherId("");
-      setStartTime("9:30 AM");
-      setEndTime("9:45 AM");
+      setStartTime(earlyBreak ? "8:30 AM" : "9:30 AM");
+      setEndTime(earlyBreak ? "8:45 AM" : "9:45 AM");
     } else if (type === "lunch_break") {
       setSelectedSubjectId("LUNCH_BREAK");
       setSubjectQuery("");
@@ -1319,10 +1359,11 @@ export function SchedulesTab() {
 
             <div className="min-w-[680px]">
               {(() => {
-                // Build rows: all 11 official EMC time blocks + any legacy custom-time blocks
+                // Build rows: all 11 official EMC time blocks (Grade 7-9: 8:30-8:45am break, Grade 10+: 9:30-9:45am break) + any custom-time blocks
                 const blockKey = (st, et) => `${parseTimeToMinutes(st)}-${parseTimeToMinutes(et)}`;
                 const rowsMap = new Map();
-                EMC_TIME_BLOCKS.forEach((b) => {
+                const sectionTimeBlocks = getEmcTimeBlocks(activeSectionObj, displaySchedules);
+                sectionTimeBlocks.forEach((b) => {
                   rowsMap.set(blockKey(b.startTime, b.endTime), { ...b, itemsByDay: {} });
                 });
 
