@@ -21,23 +21,42 @@ export function EnrollmentsTab({ onActionSuccess }) {
   const [assigningEnrollment, setAssigningEnrollment] = useState(null);
   const requestedStatus = queryParams.get('status') || '';
   const statusFilter = (requestedStatus !== 'draft' && Object.hasOwn(STATUS_CFG, requestedStatus)) || Object.hasOwn(WORKFLOW_FILTERS, requestedStatus) ? requestedStatus : '';
-  const enrollments = allEnrollments.filter(record => matchesRegistrarStatus(record, statusFilter));
-  const availableStatuses = availableRegistrarStatuses(allEnrollments, statusFilter);
   const levelFilter = queryParams.get('schoolLevel') || '';
+  const gradeFilter = queryParams.get('gradeLevel') || '';
   const yearFilter = queryParams.get('academicYear') || ''; // '' = active year
   const typeFilter = queryParams.get('enrollmentType') || '';
   const applicationId = queryParams.get('application') || '';
+
+  const gradeOptions =
+    levelFilter === 'jhs_regular' || levelFilter === 'jhs_ssc'
+      ? ['7', '8', '9', '10']
+      : levelFilter === 'shs'
+        ? ['11', '12']
+        : ['7', '8', '9', '10', '11', '12'];
+
+  const effectiveGradeFilter = gradeOptions.includes(gradeFilter) ? gradeFilter : '';
+  const gradeScopedEnrollments = effectiveGradeFilter
+    ? allEnrollments.filter(record =>
+        String(record.gradeLevel || '').replace(/^Grade\s+/i, '').trim() === effectiveGradeFilter
+      )
+    : allEnrollments;
+
+  const enrollments = gradeScopedEnrollments.filter(record => matchesRegistrarStatus(record, statusFilter));
+  const availableStatuses = availableRegistrarStatuses(gradeScopedEnrollments, statusFilter);
+
   function setFilter(key, value) {
     setQueryParams(previous => {
       const next = new URLSearchParams(previous);
       if (value && value !== 'all') next.set(key, value);
       else if (key === 'academicYear' && value === 'all') next.set(key, value);
       else next.delete(key);
+      if (key === 'schoolLevel') next.delete('gradeLevel');
       return next;
     }, { replace: true });
   }
   const setStatusFilter = value => setFilter('status', value);
   const setLevelFilter = value => setFilter('schoolLevel', value);
+  const setGradeFilter = value => setFilter('gradeLevel', value);
   const setYearFilter = value => setFilter('academicYear', value);
   const [schoolYears, setSchoolYears] = useState([]);
   const [activeYear, setActiveYear] = useState('');
@@ -211,9 +230,9 @@ export function EnrollmentsTab({ onActionSuccess }) {
   }
 
   // Summary counts
-  const totalCount = allEnrollments.length;
+  const totalCount = gradeScopedEnrollments.length;
   const statusCounts = availableStatuses.reduce((acc, st) => {
-    acc[st] = allEnrollments.filter(e => e.status === st).length;
+    acc[st] = gradeScopedEnrollments.filter(e => e.status === st).length;
     return acc;
   }, {});
 
@@ -333,6 +352,21 @@ export function EnrollmentsTab({ onActionSuccess }) {
               <option value="jhs_regular">JHS Regular</option>
               <option value="jhs_ssc">JHS SSC</option>
               <option value="shs">SHS</option>
+            </select>
+
+            {/* Grade Level */}
+            <select
+              aria-label="Grade level"
+              value={effectiveGradeFilter}
+              onChange={e => { setGradeFilter(e.target.value); setPage(1); }}
+              className={`px-2.5 sm:px-3 py-2 border rounded-lg text-xs sm:text-sm focus:outline-none transition-colors shrink-0 ${
+                effectiveGradeFilter ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
+              }`}
+            >
+              <option value="">All Grades</option>
+              {gradeOptions.map(g => (
+                <option key={g} value={g}>Grade {g}</option>
+              ))}
             </select>
 
             <select aria-label="Enrollment type" value={typeFilter} onChange={e => { setFilter('enrollmentType', e.target.value); setPage(1); }} className="px-2.5 sm:px-3 py-2 border border-gray-200 rounded-lg text-xs sm:text-sm focus:outline-none bg-white text-gray-700">

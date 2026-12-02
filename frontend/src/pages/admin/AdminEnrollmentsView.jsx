@@ -14,6 +14,7 @@ export function AdminEnrollmentsView() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [levelFilter, setLevelFilter] = useState('all');
+  const [gradeFilter, setGradeFilter] = useState('all');
   const [yearFilter, setYearFilter] = useState(''); // '' = active year
   const [schoolYears, setSchoolYears] = useState([]);
   const [activeYear, setActiveYear] = useState('');
@@ -52,6 +53,15 @@ export function AdminEnrollmentsView() {
 
   useEffect(() => { loadEnrollments(); }, [loadEnrollments]);
 
+  const gradeOptions = useMemo(() => {
+    if (levelFilter === 'JHS') return ['7', '8', '9', '10'];
+    if (levelFilter === 'SHS') return ['11', '12'];
+    return ['7', '8', '9', '10', '11', '12'];
+  }, [levelFilter]);
+
+  const effectiveGradeFilter =
+    gradeFilter !== 'all' && gradeOptions.includes(gradeFilter) ? gradeFilter : 'all';
+
   const filtered = useMemo(() => {
     return enrollments.filter(e => {
       const matchSearch = !search.trim() ||
@@ -64,9 +74,11 @@ export function AdminEnrollmentsView() {
           ? ['approved','subjects_enrolled','enrolled'].includes(e.status)
           : e.status === statusFilter);
       const matchLevel = levelFilter === 'all' || e.educationLevel === levelFilter;
-      return matchSearch && matchStatus && matchLevel;
+      const normalizedGrade = String(e.gradeLevel || '').replace(/^Grade\s+/i, '').trim();
+      const matchGrade = effectiveGradeFilter === 'all' || normalizedGrade === effectiveGradeFilter;
+      return matchSearch && matchStatus && matchLevel && matchGrade;
     });
-  }, [enrollments, search, statusFilter, levelFilter]);
+  }, [enrollments, search, statusFilter, levelFilter, effectiveGradeFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -84,11 +96,12 @@ export function AdminEnrollmentsView() {
     return [1, '...', page - 1, page, page + 1, '...', totalPages];
   };
 
-  const hasActiveFilters = Boolean(search || statusFilter !== 'all' || levelFilter !== 'all' || yearFilter);
+  const hasActiveFilters = Boolean(search || statusFilter !== 'all' || levelFilter !== 'all' || effectiveGradeFilter !== 'all' || yearFilter);
   const handleResetFilters = () => {
     setSearch('');
     setStatusFilter('all');
     setLevelFilter('all');
+    setGradeFilter('all');
     setYearFilter('');
     setPage(1);
   };
@@ -190,7 +203,7 @@ export function AdminEnrollmentsView() {
         {/* Level filter */}
         <select
           value={levelFilter}
-          onChange={e => { setLevelFilter(e.target.value); setPage(1); }}
+          onChange={e => { setLevelFilter(e.target.value); setGradeFilter('all'); setPage(1); }}
           className={`px-3 py-2 border rounded-lg text-sm focus:outline-none transition-colors ${
             levelFilter !== 'all' ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
           }`}
@@ -198,6 +211,21 @@ export function AdminEnrollmentsView() {
           <option value="all">All Levels</option>
           <option value="JHS">JHS (Junior High)</option>
           <option value="SHS">SHS (Senior High)</option>
+        </select>
+
+        {/* Grade Level filter */}
+        <select
+          value={effectiveGradeFilter}
+          onChange={e => { setGradeFilter(e.target.value); setPage(1); }}
+          aria-label="Filter by grade level"
+          className={`px-3 py-2 border rounded-lg text-sm focus:outline-none transition-colors ${
+            effectiveGradeFilter !== 'all' ? 'border-[#001840] bg-[#001840]/5 font-medium text-[#001840]' : 'border-gray-200 bg-white text-gray-700'
+          }`}
+        >
+          <option value="all">All Grades</option>
+          {gradeOptions.map(g => (
+            <option key={g} value={g}>Grade {g}</option>
+          ))}
         </select>
 
         {/* Refresh button */}
