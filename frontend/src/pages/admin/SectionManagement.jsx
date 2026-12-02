@@ -644,7 +644,7 @@ export function SectionManagement() {
       const XLSX = await import('xlsx');
       const rows = filtered.map((s, i) => ({
         '#': i + 1,
-        'Section Code': s.code || '',
+        'Section': s.code || '',
         'Education Level': s.course || '',
         'Grade Level': `Grade ${s.yearLevel || ''}`,
         'Program / Strand': s.strand || (s.course === 'JHS' ? 'Regular' : ''),
@@ -884,7 +884,7 @@ export function SectionManagement() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/60">
-                    {['Section Code', 'Grade/Year', 'Adviser', 'Room', 'Enrolled / Cap', 'Actions'].map(h => (
+                    {['Section', 'Grade/Year', 'Adviser', 'Room', 'Enrolled / Cap', 'Actions'].map(h => (
                       <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
                     ))}
                   </tr>

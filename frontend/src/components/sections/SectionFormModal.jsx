@@ -55,6 +55,7 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
   const [teachers, setTeachers] = useState([]);
   const [existingSections, setExistingSections] = useState([]);
   const [schoolYears, setSchoolYears] = useState(DEFAULT_SCHOOL_YEARS);
+  const [availableStrands, setAvailableStrands] = useState([]);
   const [adviserQuery, setAdviserQuery] = useState(isEdit ? (section.instructor || '') : '');
   const [adviserOpen, setAdviserOpen] = useState(false);
   const adviserBoxRef = useRef(null);
@@ -99,6 +100,19 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
         if (!isEdit && active?.year) {
           setForm(prev => ({ ...prev, schoolYear: active.year }));
         }
+      })
+      .catch(() => {});
+
+    fetch(`${API}/admission-settings`, { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        const strands = data?.content?.strands;
+        if (!Array.isArray(strands)) return;
+        setAvailableStrands(
+          strands
+            .filter(item => item && item.active && item.name)
+            .map(item => item.name)
+        );
       })
       .catch(() => {});
   }, [isEdit, apiBase]);
@@ -164,11 +178,11 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
   async function handleSubmit(e) {
     e.preventDefault();
     if (!form.code.trim()) {
-      toast.error('Section code is required');
+      toast.error('Section is required');
       return;
     }
     if (codeConflict) {
-      toast.error(`Section code "${form.code.trim()}" is already taken for SY ${form.schoolYear}.`);
+      toast.error(`Section "${form.code.trim()}" is already taken for SY ${form.schoolYear}.`);
       return;
     }
     if (hasUnmatchedAdviserText) {
@@ -252,10 +266,10 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
-                Section Code <span className="text-red-500">*</span>
+                Section <span className="text-red-500">*</span>
               </label>
               <input value={form.code} onChange={e => set('code', e.target.value)} required
-                placeholder="e.g. JHS-7A"
+                placeholder="e.g. ASTER"
                 className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
                   codeConflict
                     ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
@@ -292,10 +306,18 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
               <select value={form.strand} onChange={e => set('strand', e.target.value)}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white">
                 <option value="">— Select Strand —</option>
-                {['STEM', 'ABM', 'HUMSS', 'TVL', 'Sports', 'Arts and Design'].map(s => (
+                {form.strand && !availableStrands.includes(form.strand) && (
+                  <option value={form.strand}>{form.strand} (Inactive in Admission Settings)</option>
+                )}
+                {availableStrands.map(s => (
                   <option key={s} value={s}>{s}</option>
                 ))}
               </select>
+              {availableStrands.length === 0 && (
+                <p className="text-xs text-amber-600 mt-1">
+                  No active SHS strands configured in Admission Settings.
+                </p>
+              )}
             </div>
           )}
 
@@ -320,20 +342,11 @@ export function SectionFormModal({ section, onClose, onSaved, apiBase = '/admin/
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">School Year</label>
-              <select value={form.schoolYear} onChange={e => set('schoolYear', e.target.value)}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white">
-                {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Capacity</label>
-              <input type="number" value={form.capacity} onChange={e => set('capacity', e.target.value)}
-                min="1" max="100"
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
-            </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Capacity</label>
+            <input type="number" value={form.capacity} onChange={e => set('capacity', e.target.value)}
+              min="1" max="100"
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840]" />
           </div>
 
           {form.course === 'JHS' && (
