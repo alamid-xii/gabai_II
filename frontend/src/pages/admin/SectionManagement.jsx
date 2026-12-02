@@ -1,12 +1,12 @@
 import { usePortalSlot } from '../../hooks/usePortalSlot';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import {
   Plus, Edit2, Ban, RotateCcw, Users, Search, X, RefreshCw,
   BookOpen, School, ChevronLeft, ChevronRight,
   Filter, Save, AlertCircle, UserMinus, ArrowRightLeft, UserPlus,
-  Zap, ChevronDown, ChevronUp, Download
+  Zap, ChevronDown, ChevronUp, Download, Check
 } from 'lucide-react';
 
 import { API } from '../../config/api';
@@ -17,6 +17,220 @@ const tok = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}`, '
 
 const COURSES = ['JHS', 'SHS'];
 const PAGE_SIZE = 10;
+
+// ── Searchable Teacher Combobox (Portal-backed so table overflow never clips it) ──
+function SearchableTeacherSelect({ teachers, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [highlightIndex, setHighlightIndex] = useState(0);
+  const [menuPos, setMenuPos] = useState(null);
+  const wrapperRef = useRef(null);
+  const inputRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const selectedTeacher = useMemo(
+    () => teachers.find(t => String(t.id) === String(value)) || null,
+    [teachers, value]
+  );
+
+  const filteredTeachers = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return teachers;
+    return teachers.filter(t =>
+      (t.name || '').toLowerCase().includes(q) ||
+      (t.email || '').toLowerCase().includes(q)
+    );
+  }, [teachers, query]);
+
+  const options = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = [];
+    if (!q || 'not assigned'.includes(q) || 'unassigned'.includes(q)) {
+      list.push({ id: '', name: '— Not assigned —', isEmpty: true });
+    }
+    filteredTeachers.forEach(t => list.push(t));
+    return list;
+  }, [filteredTeachers, query]);
+
+  const updateMenuPosition = useCallback(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const estimatedHeight = 220;
+    const openUp = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    setMenuPos({
+      left: rect.left,
+      width: Math.max(rect.width, 220),
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      openUp,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    updateMenuPosition();
+
+    const handleOutsideClick = (e) => {
+      if (
+        wrapperRef.current && !wrapperRef.current.contains(e.target) &&
+        menuRef.current && !menuRef.current.contains(e.target)
+      ) {
+        setOpen(false);
+        setQuery('');
+      }
+    };
+    const handleScrollOrResize = (e) => {
+      if (menuRef.current && menuRef.current.contains(e.target)) return;
+      updateMenuPosition();
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+    };
+  }, [open, updateMenuPosition]);
+
+  const selectOption = (opt) => {
+    onChange(opt.id ? String(opt.id) : '');
+    setOpen(false);
+    setQuery('');
+  };
+
+  const handleKeyDown = (e) => {
+    if (!open && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+      e.preventDefault();
+      setOpen(true);
+      setHighlightIndex(0);
+      return;
+    }
+    if (!open) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightIndex(i => (options.length ? (i + 1) % options.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightIndex(i => (options.length ? (i - 1 + options.length) % options.length : 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (options[highlightIndex]) selectOption(options[highlightIndex]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setOpen(false);
+      setQuery('');
+      inputRef.current?.blur();
+    }
+  };
+
+  const safeHighlight = Math.min(highlightIndex, Math.max(0, options.length - 1));
+
+  return (
+    <div ref={wrapperRef} className="relative w-full">
+      <div className="relative flex items-center">
+        <Search size={12} className="absolute left-2.5 text-gray-400 pointer-events-none" />
+        <input
+          ref={inputRef}
+          type="text"
+          value={open ? query : (selectedTeacher?.name || '')}
+          placeholder={selectedTeacher ? selectedTeacher.name : 'Search teacher...'}
+          onFocus={() => {
+            setOpen(true);
+            setQuery('');
+            setHighlightIndex(0);
+          }}
+          onChange={e => {
+            setQuery(e.target.value);
+            setHighlightIndex(0);
+            if (!open) setOpen(true);
+          }}
+          onKeyDown={handleKeyDown}
+          className={`w-full pl-7 ${value ? 'pr-12' : 'pr-7'} py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white transition-colors ${
+            selectedTeacher ? 'border-gray-200 text-gray-800 font-medium' : 'border-gray-200 text-gray-600'
+          }`}
+        />
+        {value && (
+          <button
+            type="button"
+            title="Clear teacher"
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => {
+              onChange('');
+              setQuery('');
+              setOpen(false);
+            }}
+            className="absolute right-6 p-0.5 text-gray-400 hover:text-red-500 transition-colors"
+          >
+            <X size={12} />
+          </button>
+        )}
+        <button
+          type="button"
+          tabIndex={-1}
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => {
+            if (open) {
+              setOpen(false);
+              setQuery('');
+            } else {
+              inputRef.current?.focus();
+              setOpen(true);
+            }
+          }}
+          className="absolute right-2 text-gray-400 hover:text-gray-600 transition-colors"
+        >
+          <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+
+      {open && menuPos && createPortal(
+        <div
+          ref={menuRef}
+          style={{
+            position: 'fixed',
+            left: menuPos.left,
+            width: menuPos.width,
+            top: menuPos.openUp ? undefined : menuPos.top,
+            bottom: menuPos.openUp ? window.innerHeight - menuPos.top : undefined,
+          }}
+          className="z-[9999] bg-white border border-gray-200 rounded-xl shadow-xl max-h-56 overflow-y-auto py-1"
+        >
+          {options.length === 0 ? (
+            <div className="px-3 py-2.5 text-xs text-gray-400 text-center">
+              No matching teacher found
+            </div>
+          ) : (
+            options.map((opt, idx) => {
+              const isSelected = String(opt.id) === String(value || '');
+              const isHighlighted = idx === safeHighlight;
+              return (
+                <button
+                  key={opt.id || '__empty__'}
+                  type="button"
+                  onMouseDown={e => e.preventDefault()}
+                  onMouseEnter={() => setHighlightIndex(idx)}
+                  onClick={() => selectOption(opt)}
+                  className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors ${
+                    isHighlighted ? 'bg-[#001840]/5' : ''
+                  } ${
+                    opt.isEmpty ? 'text-gray-400 italic' : isSelected ? 'text-[#001840] font-semibold' : 'text-gray-700'
+                  }`}
+                >
+                  <span className="truncate">{opt.name}</span>
+                  {isSelected && <Check size={13} className="text-[#001840] shrink-0" />}
+                </button>
+              );
+            })
+          )}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
 
 // ── Section Students Panel ────────────────────────────────────────────────────
 function SectionFinalGrades({ sectionId }) {
@@ -257,7 +471,7 @@ function SectionStudentsPanel({ section, allSections, onClose, onChanged }) {
                     <thead className="bg-gray-50 border-b border-gray-100">
                       <tr>
                         <th className="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 uppercase tracking-wider">Subject</th>
-                        <th className="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 uppercase tracking-wider w-52">Teacher</th>
+                        <th className="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 uppercase tracking-wider w-64">Teacher</th>
                         <th className="px-4 py-2.5 w-16"></th>
                       </tr>
                     </thead>
@@ -269,17 +483,13 @@ function SectionStudentsPanel({ section, allSections, onClose, onChanged }) {
                             <p className="text-xs text-gray-500 mt-0.5">{subj.subjectDescription}</p>
                           </td>
                           <td className="px-4 py-3">
-                            <select
+                            <SearchableTeacherSelect
+                              teachers={teachers}
                               value={localInstructors[subj.subjectCode] || ''}
-                              onChange={e => setLocalInstructors(prev => ({
-                                ...prev, [subj.subjectCode]: e.target.value
+                              onChange={nextTeacherId => setLocalInstructors(prev => ({
+                                ...prev, [subj.subjectCode]: nextTeacherId
                               }))}
-                              className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#001840]/20 focus:border-[#001840] bg-white">
-                              <option value="">— Not assigned —</option>
-                              {teachers.map(t => (
-                                <option key={t.id} value={t.id}>{t.name}</option>
-                              ))}
-                            </select>
+                            />
                           </td>
                           <td className="px-4 py-3">
                             <button
