@@ -192,6 +192,7 @@ async function addMissingColumns() {
       `ALTER TABLE enrollment_subjects ADD COLUMN finalGrade DECIMAL(5,2)`,
       `ALTER TABLE enrollment_subjects ADD COLUMN remarks VARCHAR(20)`,
       `ALTER TABLE enrollment_subjects MODIFY COLUMN schedule VARCHAR(255) NULL`,
+      `ALTER TABLE enrollment_records DROP INDEX unique_lrn_academic_year`,
     ];
     for (const q of queries) {
       try {

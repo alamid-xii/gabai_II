@@ -291,144 +291,89 @@ export function MySchedule() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto space-y-6 print:max-w-none print:m-0 print:space-y-0">
-        {/* ── Top Header & Actions (Hidden on Print) ─────────────────────── */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#102A71] bg-[#EEF2FF] px-2.5 py-0.5 rounded-full">
-                <Calendar size={12} /> Student Portal
-              </span>
-              {todayClasses.length > 0 && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                  <Clock size={12} /> {todayClasses.length} class{todayClasses.length !== 1 ? 'es' : ''} today
-                </span>
-              )}
-            </div>
-            <h1 className="text-2xl font-black text-[#001840] tracking-tight">
-              Class Schedule
-            </h1>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Weekly timetable and classroom assignments for your enrolled section.
-            </p>
-          </div>
-
-          {/* Right Action Controls */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Multi-enrollment selector if student has more than 1 */}
-            {scheduleData?.allEnrollments && scheduleData.allEnrollments.length > 1 && (
-              <div className="relative">
-                <select
-                  value={selectedEnrollmentId}
-                  onChange={handleEnrollmentChange}
-                  className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#001840]"
-                >
-                  {scheduleData.allEnrollments.map((enr) => (
-                    <option key={enr.id} value={enr.id}>
-                      {enr.gradeLevel || 'Enrollment'} {enr.strand ? `(${enr.strand})` : ''} - {enr.academicYear || enr.status}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* View Mode Toggle */}
-            <div className="inline-flex bg-gray-100 p-1 rounded-xl text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${viewMode === 'grid'
-                  ? 'bg-white text-[#001840] shadow-xs'
-                  : 'text-gray-500 hover:text-gray-900'
-                  }`}
-              >
-                Weekly Grid
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${viewMode === 'list'
-                  ? 'bg-white text-[#001840] shadow-xs'
-                  : 'text-gray-500 hover:text-gray-900'
-                  }`}
-              >
-                Agenda List
-              </button>
-            </div>
-
-            {/* Download Schedule Button (Opens Confirmation Modal) */}
-            <button
-              onClick={() => setShowDownloadModal(true)}
-              disabled={displaySchedules.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#001840] bg-white hover:bg-[#FFFDF0] border border-gray-200 rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Download Weekly Schedule as PDF"
-            >
-              <Download size={14} className="text-[#102A71]" />
-              <span className="inline">Download Schedule</span>
-            </button>
-
-            {/* Refresh Button */}
-            <button
-              onClick={() => fetchSchedule(selectedEnrollmentId)}
-              className="p-2 text-gray-500 hover:text-[#001840] hover:bg-gray-100 rounded-xl transition-colors cursor-pointer border border-gray-200"
-              title="Refresh"
-            >
-              <RefreshCw size={15} />
-            </button>
-          </div>
-        </div>
-
+      <div className="max-w-7xl mx-auto space-y-5 print:max-w-none print:m-0 print:space-y-0">
         {/* ── Student Section Information Banner (Hidden on Print) ─────── */}
         {activeSection ? (
-          <div className="bg-linear-to-r from-[#001840] to-[#102A71] text-white rounded-2xl p-6 shadow-md relative overflow-hidden print:hidden">
+          <div className="bg-linear-to-r from-[#001840] to-[#102A71] text-white rounded-2xl p-5 sm:p-6 shadow-md relative overflow-hidden print:hidden">
             <div className="absolute right-0 top-0 bottom-0 opacity-10 pointer-events-none flex items-center pr-8">
               <Calendar size={180} />
             </div>
 
-            <div className="relative z-10 grid grid-cols-1 md:grid-cols-4 gap-6 items-center">
-              {/* Section code & grade */}
-              <div className="md:col-span-2 space-y-1">
-                <span className="text-[10px] uppercase font-bold tracking-widest text-[#FFDC5F] bg-white/10 px-2.5 py-1 rounded-md inline-block">
-                  Assigned Section
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                  Grade {activeSection.yearLevel} - {activeSection.code}
-                </h2>
-                <p className="text-xs text-white/80 flex items-center gap-2">
-                  <span>{activeSection.course || 'High School'}</span>
-                  {activeSection.strand && (
-                    <>
-                      <span>•</span>
-                      <span>Strand: {activeSection.strand}</span>
-                    </>
+            <div className="relative z-10 space-y-4">
+              {/* Top row: Section title + Download Schedule action */}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold tracking-widest text-[#FFDC5F] bg-white/10 px-2.5 py-1 rounded-md inline-block">
+                    Assigned Section
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                    Grade {activeSection.yearLevel} - {activeSection.code}
+                  </h2>
+                  <p className="text-xs text-white/80 flex items-center gap-2 flex-wrap">
+                    <span>{activeSection.course || 'High School'}</span>
+                    {activeSection.strand && (
+                      <>
+                        <span>•</span>
+                        <span>Strand: {activeSection.strand}</span>
+                      </>
+                    )}
+                    {activeSection.schoolYear && (
+                      <>
+                        <span>•</span>
+                        <span>S.Y. {activeSection.schoolYear}</span>
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                {/* Action controls inside the blue card */}
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  {scheduleData?.allEnrollments && scheduleData.allEnrollments.length > 1 && (
+                    <select
+                      value={selectedEnrollmentId}
+                      onChange={handleEnrollmentChange}
+                      className="text-xs bg-white/10 text-white border border-white/20 rounded-xl px-3 py-2 font-medium focus:outline-none focus:ring-2 focus:ring-[#FFDC5F] [&>option]:text-gray-900"
+                    >
+                      {scheduleData.allEnrollments.map((enr) => (
+                        <option key={enr.id} value={enr.id}>
+                          {enr.gradeLevel || 'Enrollment'} {enr.strand ? `(${enr.strand})` : ''} - {enr.academicYear || enr.status}
+                        </option>
+                      ))}
+                    </select>
                   )}
-                  {activeSection.schoolYear && (
-                    <>
-                      <span>•</span>
-                      <span>S.Y. {activeSection.schoolYear}</span>
-                    </>
-                  )}
-                </p>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowDownloadModal(true)}
+                    disabled={displaySchedules.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#001840] bg-[#FFDC5F] hover:bg-[#F5C400] rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    title="Download Weekly Schedule as PDF"
+                  >
+                    <Download size={14} className="text-[#001840]" />
+                    <span>Download Schedule</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Adviser info */}
-              <div className="bg-white/10 backdrop-blur-xs rounded-xl p-3 border border-white/15">
-                <div className="flex items-center gap-2 text-white/70 text-xs mb-1 font-medium">
-                  <User size={13} className="text-[#FFDC5F]" /> Class Adviser
+              {/* Bottom row: Adviser & Room info cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white/10 backdrop-blur-xs rounded-xl p-3 border border-white/15">
+                  <div className="flex items-center gap-2 text-white/70 text-xs mb-1 font-medium">
+                    <User size={13} className="text-[#FFDC5F]" /> Class Adviser
+                  </div>
+                  <p className="text-sm font-bold text-white truncate">
+                    {scheduleData?.adviserName || activeSection.instructor || 'To be announced'}
+                  </p>
                 </div>
-                <p className="text-sm font-bold text-white truncate">
-                  {scheduleData?.adviserName || activeSection.instructor || 'To be announced'}
-                </p>
-              </div>
 
-              {/* Room info */}
-              <div className="bg-white/10 backdrop-blur-xs rounded-xl p-3 border border-white/15">
-                <div className="flex items-center gap-2 text-white/70 text-xs mb-1 font-medium">
-                  <MapPin size={13} className="text-[#FFDC5F]" /> Home Room
+                <div className="bg-white/10 backdrop-blur-xs rounded-xl p-3 border border-white/15">
+                  <div className="flex items-center gap-2 text-white/70 text-xs mb-1 font-medium">
+                    <MapPin size={13} className="text-[#FFDC5F]" /> Home Room
+                  </div>
+                  <p className="text-sm font-bold text-white truncate">
+                    {activeSection.room || 'Building Room Assigned'}
+                  </p>
                 </div>
-                <p className="text-sm font-bold text-white truncate">
-                  {activeSection.room || 'Building Room Assigned'}
-                </p>
               </div>
             </div>
           </div>
@@ -512,14 +457,30 @@ export function MySchedule() {
                 <div className="flex items-center gap-2">
                   <Calendar size={16} className="text-[#001840]" />
                   <span className="font-bold text-xs uppercase tracking-wider text-[#001840]">
-                    Weekly Timetable Grid (Monday – Friday, 7:30 AM – 5:30 PM)
+                    Weekly Timetable (Mon – Fri, 7:30 AM – 5:30 PM)
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-gray-600">
-                  <span className="inline-block w-3 h-3 rounded bg-[#dcfce7] border border-[#86efac]" />
-                  <span className="font-medium">Scheduled Classes</span>
-                  <span className="text-gray-300">•</span>
-                  <span className="font-bold text-[#102A71]">{displaySchedules.length} total subjects</span>
+                <div className="inline-flex bg-gray-200/70 p-1 rounded-xl text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${viewMode === 'grid'
+                      ? 'bg-white text-[#001840] shadow-xs'
+                      : 'text-gray-500 hover:text-gray-900'
+                      }`}
+                  >
+                    Weekly Grid
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${viewMode === 'list'
+                      ? 'bg-white text-[#001840] shadow-xs'
+                      : 'text-gray-500 hover:text-gray-900'
+                      }`}
+                  >
+                    Agenda List
+                  </button>
                 </div>
               </div>
 
@@ -697,6 +658,38 @@ export function MySchedule() {
               className={`bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-6 print:hidden ${viewMode === 'list' ? 'block' : 'hidden'
                 }`}
             >
+              {/* Agenda Header + View Toggle */}
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Calendar size={16} className="text-[#001840]" />
+                  <span className="font-bold text-xs uppercase tracking-wider text-[#001840]">
+                    Daily Agenda
+                  </span>
+                </div>
+                <div className="inline-flex bg-gray-100 p-1 rounded-xl text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${viewMode === 'grid'
+                      ? 'bg-white text-[#001840] shadow-xs'
+                      : 'text-gray-500 hover:text-gray-900'
+                      }`}
+                  >
+                    Weekly Grid
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${viewMode === 'list'
+                      ? 'bg-white text-[#001840] shadow-xs'
+                      : 'text-gray-500 hover:text-gray-900'
+                      }`}
+                  >
+                    Agenda List
+                  </button>
+                </div>
+              </div>
+
               {/* Day Selector Pills */}
               <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-gray-100">
                 {DAYS_OF_WEEK.map((day) => {
@@ -797,98 +790,6 @@ export function MySchedule() {
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* ── Summary Subject List Breakdown (Screen Only, Hidden on Print) ── */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4 print:hidden">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <BookOpen size={16} className="text-[#001840]" />
-                  <h3 className="font-bold text-sm text-[#001840]">
-                    Enrolled Subjects & Instructors
-                  </h3>
-                </div>
-                <span className="text-xs text-gray-500 font-medium">
-                  {Array.from(new Set(displaySchedules.map(s => s.subjectName))).length} Total Subjects
-                </span>
-              </div>
-
-              {/* Mobile Card View (block md:hidden) */}
-              <div className="block md:hidden divide-y divide-gray-100">
-                {displaySchedules.map((item) => (
-                  <div key={item.id} className="py-3.5 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h4 className="font-bold text-sm text-gray-900 leading-snug">
-                          {item.subjectName}
-                        </h4>
-                        {item.subjectCode && (
-                          <span className="font-mono text-[11px] font-semibold text-[#102A71] bg-[#EEF2FF] border border-[#102A71]/20 px-2 py-0.5 rounded mt-1 inline-block">
-                            {item.subjectCode}
-                          </span>
-                        )}
-                      </div>
-                      <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200/70 rounded-lg text-xs font-bold shrink-0">
-                        {item.dayOfWeek}
-                      </span>
-                    </div>
-
-                    <div className="pt-2 border-t border-gray-100 flex flex-col gap-1.5 text-xs text-gray-600">
-                      <div className="flex items-center gap-1.5 font-semibold text-[#102A71]">
-                        <Clock size={13} className="text-[#102A71] shrink-0" />
-                        <span>{item.startTime} – {item.endTime}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <User size={13} className="text-gray-400 shrink-0" />
-                        <span className="text-gray-500">Instructor:</span>
-                        <span className="font-medium text-gray-800 truncate">{item.teacherName}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <MapPin size={13} className="text-gray-400 shrink-0" />
-                        <span className="text-gray-500">Room:</span>
-                        <span className="font-medium text-gray-800 truncate">{item.room || 'TBA'}</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Desktop Table View (hidden md:block) */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-gray-200 text-gray-500 font-bold uppercase tracking-wider text-[10px]">
-                      <th className="py-2.5 px-3">Subject Name</th>
-                      <th className="py-2.5 px-3">Day(s)</th>
-                      <th className="py-2.5 px-3">Time</th>
-                      <th className="py-2.5 px-3">Instructor</th>
-                      <th className="py-2.5 px-3">Room</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {displaySchedules.map((item) => (
-                      <tr key={item.id} className="hover:bg-gray-50/60 transition-colors">
-                        <td className="py-3 px-3 font-bold text-gray-900">
-                          {item.subjectName}
-                          {item.subjectCode && <span className="ml-1 text-[10px] text-gray-500 font-normal">({item.subjectCode})</span>}
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-gray-700">
-                          {item.dayOfWeek}
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-[#102A71]">
-                          {item.startTime} – {item.endTime}
-                        </td>
-                        <td className="py-3 px-3 text-gray-700 font-medium">
-                          {item.teacherName}
-                        </td>
-                        <td className="py-3 px-3 text-gray-600">
-                          {item.room || 'TBA'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </div>
           </>
         )}

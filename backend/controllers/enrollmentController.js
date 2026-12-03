@@ -341,10 +341,10 @@ export const createEnrollment = async (req, res) => {
 
     validateSelection(policy, body, { activeEnrollmentTypes });
 
-    // LRN uniqueness check: ensure no other student is using this LRN
+    // LRN uniqueness check: ensure no other student is using this LRN (ignore rejected applications)
     if (body.lrn) {
       const [lrnCheck] = await sequelize.query(
-        `SELECT id FROM enrollment_records WHERE lrn = ? AND userId != ? LIMIT 1`,
+        `SELECT id FROM enrollment_records WHERE lrn = ? AND userId != ? AND status != 'rejected' LIMIT 1`,
         { replacements: [body.lrn, req.user.id] }
       );
       if (lrnCheck && lrnCheck.length > 0) {

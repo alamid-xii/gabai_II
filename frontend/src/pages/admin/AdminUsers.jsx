@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Users, Search, X, Plus, ChevronLeft, ChevronRight,
-  UserPlus, Target, MapPin, Pencil, KeyRound, UserCheck, UserX, Copy, Check, Loader2
+  UserPlus, Target, MapPin, Pencil, KeyRound, UserCheck, UserX, Copy, Check, Loader2, Trash2
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../../components/ui/badge";
@@ -18,6 +18,7 @@ export function AdminUsers({ users: initialUsers = [] }) {
   const [editingUser, setEditingUser] = useState(null);
   const [resetPasswordUser, setResetPasswordUser] = useState(null);
   const [togglingId, setTogglingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const currentAuthUser = useMemo(() => {
@@ -77,6 +78,42 @@ export function AdminUsers({ users: initialUsers = [] }) {
   function handleUserCreated(newUser) {
     setUsers(prev => [newUser, ...prev]);
     setShowCreateModal(false);
+  }
+
+  async function handleDeleteUser(u) {
+    if (currentAuthUser.id === u.id) {
+      toast.error("You cannot delete your own account.");
+      return;
+    }
+    if (u.role === 'admin' || u.role === 'registrar') {
+      toast.error("Admin and registrar accounts cannot be deleted.");
+      return;
+    }
+    const ok = await confirmAction({
+      title: `Delete ${u.name || u.email}?`,
+      message: "This will permanently delete this account and any associated enrollment records. This action cannot be undone.",
+      confirmText: "Delete account",
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    setDeletingId(u.id);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API}/admin/users/${u.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || 'Failed to delete user');
+
+      setUsers(prev => prev.filter(user => user.id !== u.id));
+      toast.success(data.message || `Deleted ${u.email}`);
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete user');
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   const getEffectiveRole = (u) => {
@@ -376,6 +413,27 @@ export function AdminUsers({ users: initialUsers = [] }) {
                                 <UserX size={15} />
                               ) : (
                                 <UserCheck size={15} />
+                              )}
+                            </button>
+
+                            {/* 4. Delete User */}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUser(u)}
+                              disabled={deletingId === u.id || currentAuthUser.id === u.id || u.role === 'admin' || u.role === 'registrar'}
+                              title={
+                                currentAuthUser.id === u.id
+                                  ? "Cannot delete own account"
+                                  : u.role === 'admin' || u.role === 'registrar'
+                                  ? "Admin and registrar accounts cannot be deleted"
+                                  : "Delete user"
+                              }
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-red-600 hover:text-red-800 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                            >
+                              {deletingId === u.id ? (
+                                <Loader2 size={15} className="animate-spin text-red-500" />
+                              ) : (
+                                <Trash2 size={15} />
                               )}
                             </button>
                           </div>

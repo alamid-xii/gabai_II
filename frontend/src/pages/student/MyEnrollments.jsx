@@ -223,7 +223,7 @@ export function MyEnrollments() {
               <h1 className="text-2xl sm:text-3xl font-bold text-[#001840] mb-2">Enrollments</h1>
               <p className="text-gray-600">Manage and track your enrollment forms</p>
             </div>
-            {!loading && !hasActiveEnrollment && (
+            {!loading && !hasActiveEnrollment && filteredEnrollments.length > 0 && (
               <button
                 type="button"
                 onClick={() => navigate('/enroll')}

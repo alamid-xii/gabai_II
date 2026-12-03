@@ -206,7 +206,6 @@ export function StudentProfile() {
   const accountSummary = [
     ["Email address", user?.email],
     ["Mobile number", user?.mobileNumber || currentEnrollment?.mobileNumber],
-    ["Sign-in method", user?.authProvider === "google" ? "Google" : "Email and password"],
     ...(studentNumber ? [["Student ID Number", studentNumber]] : []),
     ...(currentEnrollment?.enrollmentType
       ? [
@@ -312,86 +311,6 @@ export function StudentProfile() {
                 </div>
               ))}
             </dl>
-
-            {(previousSectionInfo || currentEnrollment) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-gray-100">
-                {/* Current Section Placement */}
-                <div className="p-4 rounded-xl border border-gray-100 bg-slate-50/70 flex flex-col justify-between">
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                      Current Academic Level
-                    </p>
-                    <p className="text-sm font-bold text-[#001840] mt-1">
-                      {currentEnrollment?.educationLevel || "High School"}{" "}
-                      {currentEnrollment?.gradeLevel ? `• ${currentEnrollment.gradeLevel}` : ""}
-                      {currentEnrollment?.strand ? ` (${currentEnrollment.strand})` : ""}
-                    </p>
-                    {currentEnrollment?.academicYear && (
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        S.Y. {currentEnrollment.academicYear}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="pt-3 mt-3 border-t border-gray-200/60 flex items-center justify-between">
-                    <span className="text-xs text-gray-500">Current Section:</span>
-                    {currentSection ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 size={12} /> {currentSection}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                        <Clock size={12} /> Pending Assignment
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Previous Section Card */}
-                {previousSectionInfo ? (
-                  <div className="p-4 rounded-xl border border-[#F5C400]/40 bg-[#FFFDF0] flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-amber-900/70 flex items-center gap-1">
-                          <BookOpen size={13} className="text-amber-700" />
-                          Previous Section
-                        </p>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100/80 text-amber-800">
-                          On Record
-                        </span>
-                      </div>
-
-                      <p className="text-base font-bold text-[#001840] mt-1.5">
-                        {previousSectionInfo.section}
-                      </p>
-
-                      <p className="text-xs text-gray-600 mt-0.5">
-                        {[
-                          previousSectionInfo.educationLevel,
-                          previousSectionInfo.gradeLevel,
-                          previousSectionInfo.academicYear && `S.Y. ${previousSectionInfo.academicYear}`,
-                        ]
-                          .filter(Boolean)
-                          .join(" • ")}
-                      </p>
-                    </div>
-
-                    <div className="pt-3 mt-3 border-t border-[#F5C400]/30 text-[11px] text-amber-900/80 flex items-center justify-between">
-                      <span>Class placement history</span>
-                      <span className="font-semibold text-emerald-700">Verified</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-4 rounded-xl border border-dashed border-gray-200 bg-gray-50/50 flex flex-col justify-center items-center text-center">
-                    <School size={24} className="text-gray-300 mb-1" />
-                    <p className="text-xs font-medium text-gray-500">No Previous Section</p>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      First-time or incoming student
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
           </>
         )}
       </section>
@@ -406,38 +325,30 @@ export function StudentProfile() {
             <h2 className="font-bold text-[#001840]">Personal Information</h2>
           </div>
 
-          {currentEnrollment ? (
-            canEditEnrollment ? (
-              !editingPersonal && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSavedBanner("");
-    setPersonalForm({
-      firstName: currentEnrollment?.firstName || user?.firstName || "",
-      middleName: currentEnrollment?.middleName || user?.middleName || "",
-      familyName: currentEnrollment?.familyName || user?.lastName || "",
-      lrn: currentEnrollment?.lrn || "",
-      sex: currentEnrollment?.sex || "",
-      dateOfBirth: currentEnrollment?.dateOfBirth
-        ? String(currentEnrollment.dateOfBirth).slice(0, 10)
-        : "",
-      placeOfBirth: currentEnrollment?.placeOfBirth || "",
-      mobileNumber: user?.mobileNumber || currentEnrollment?.mobileNumber || "",
-    });
-                    setEditingPersonal(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#102A71]/20 bg-[#EEF2FF] text-xs font-semibold text-[#102A71] hover:bg-[#102A71] hover:text-white transition-colors"
-                >
-                  <Edit3 size={13} /> Update Personal Info (Optional)
-                </button>
-              )
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <CheckCircle2 size={12} /> Auto-filled from Enrollment
-              </span>
-            )
-          ) : null}
+          {currentEnrollment && canEditEnrollment && !editingPersonal && (
+            <button
+              type="button"
+              onClick={() => {
+                setSavedBanner("");
+                setPersonalForm({
+                  firstName: currentEnrollment?.firstName || user?.firstName || "",
+                  middleName: currentEnrollment?.middleName || user?.middleName || "",
+                  familyName: currentEnrollment?.familyName || user?.lastName || "",
+                  lrn: currentEnrollment?.lrn || "",
+                  sex: currentEnrollment?.sex || "",
+                  dateOfBirth: currentEnrollment?.dateOfBirth
+                    ? String(currentEnrollment.dateOfBirth).slice(0, 10)
+                    : "",
+                  placeOfBirth: currentEnrollment?.placeOfBirth || "",
+                  mobileNumber: user?.mobileNumber || currentEnrollment?.mobileNumber || "",
+                });
+                setEditingPersonal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#102A71]/20 bg-[#EEF2FF] text-xs font-semibold text-[#102A71] hover:bg-[#102A71] hover:text-white transition-colors"
+            >
+              <Edit3 size={13} /> Update Personal Info (Optional)
+            </button>
+          )}
         </div>
 
         {loadingEnrollments ? (
@@ -650,11 +561,7 @@ export function StudentProfile() {
                   <Edit3 size={13} /> Update Family Info (Optional)
                 </button>
               )
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <CheckCircle2 size={12} /> Auto-filled from Enrollment
-              </span>
-            )
+            ) : null
           ) : null}
         </div>
 
