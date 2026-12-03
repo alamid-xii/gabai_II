@@ -132,6 +132,29 @@ router.put('/:id/subject-teachers', sanitizeBody, async (req, res) => {
       if (schedule !== undefined) { clauses.push('schedule = ?'); replacements.push(schedule || null); }
       if (room !== undefined) { clauses.push('room = ?'); replacements.push(room || null); }
       if (clauses.length) await sequelize.query(`UPDATE enrollment_subjects SET ${clauses.join(', ')}, updatedAt = NOW() WHERE sectionId = ? AND subjectCode = ?`, { replacements: [...replacements, sectionId, subjectCode], transaction });
+      // Backfill missing enrollment_subjects rows for students already enrolled in this section
+      const [missingStudents] = await sequelize.query(
+        `SELECT er.id AS enrollmentId
+         FROM enrollment_records er
+         LEFT JOIN enrollment_subjects es ON es.enrollmentId = er.id AND es.subjectCode = ?
+         WHERE er.sectionId = ? AND er.status IN ('enrolled', 'active', 'completed') AND es.id IS NULL`,
+        { replacements: [subjectCode, sectionId], transaction }
+      );
+      const subjectTitle = subject.name || subject.description || subjectCode;
+      for (const row of (missingStudents || [])) {
+        await sequelize.query(
+          `INSERT INTO enrollment_subjects
+            (enrollmentId, subjectId, subjectCode, subjectDescription, units, sectionId, sectionName, schedule, instructor, teacherId, room, assignedAt, status, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'enrolled', NOW(), NOW())`,
+          {
+            replacements: [
+              row.enrollmentId, subject.id, subjectCode, subjectTitle, subject.units ?? 0,
+              locked.id, locked.code, input.schedule || null, input.instructor || null, input.teacherId || null, input.room || null,
+            ],
+            transaction,
+          }
+        );
+      }
     });
     res.json({ message: `Subject ${subjectCode} assignment updated successfully`, instructor, teacherId: resolvedTeacherId, schedule: schedule || null, room: room || null });
   } catch (err) {

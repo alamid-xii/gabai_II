@@ -122,37 +122,124 @@ export const getTeacherClasses = async (req, res) => {
     const teacherId = req.user.id;
     const teacherName = req.user.name;
 
-    const [classes] = await sequelize.query(`
-      SELECT
-        es.subjectCode,
-        es.subjectDescription,
-        es.sectionId,
-        es.sectionName,
-        s.course,
-        s.yearLevel,
-        s.strand,
-        s.schoolYear,
-        s.semester,
-        COUNT(es.id) AS studentCount
-      FROM enrollment_subjects es
-      LEFT JOIN sections s ON es.sectionId = s.id
-      WHERE (es.teacherId = ? OR (es.teacherId IS NULL AND es.instructor = ?))
-        AND es.status = 'enrolled'
-        AND (s.isActive = 1 OR s.isActive IS NULL)
-      GROUP BY 
-        es.subjectCode,
-        es.subjectDescription,
-        es.sectionId,
-        es.sectionName,
-        s.course,
-        s.yearLevel,
-        s.strand,
-        s.schoolYear,
-        s.semester
-      ORDER BY s.yearLevel ASC, es.subjectCode ASC, es.sectionName ASC
-    `, { replacements: [teacherId, teacherName] });
+    const [
+      [enrolledClasses],
+      [assignedClasses],
+      [scheduledClasses],
+      [sectionCounts],
+    ] = await Promise.all([
+      sequelize.query(`
+        SELECT
+          es.subjectCode,
+          MAX(es.subjectDescription) AS subjectDescription,
+          es.sectionId,
+          COALESCE(s.code, MAX(es.sectionName)) AS sectionName,
+          s.course,
+          s.yearLevel,
+          s.strand,
+          s.schoolYear,
+          s.semester,
+          COUNT(DISTINCT es.enrollmentId) AS studentCount
+        FROM enrollment_subjects es
+        LEFT JOIN sections s ON es.sectionId = s.id
+        WHERE (es.teacherId = ? OR (es.teacherId IS NULL AND es.instructor = ?))
+          AND es.status = 'enrolled'
+          AND (s.isActive = 1 OR s.isActive IS NULL)
+        GROUP BY es.subjectCode, es.sectionId, s.code, s.course, s.yearLevel, s.strand, s.schoolYear, s.semester
+      `, { replacements: [teacherId, teacherName] }),
+      sequelize.query(`
+        SELECT
+          a.subjectCode,
+          COALESCE(MAX(sub.name), MAX(sub.description), a.subjectCode) AS subjectDescription,
+          a.sectionId,
+          s.code AS sectionName,
+          s.course,
+          s.yearLevel,
+          s.strand,
+          s.schoolYear,
+          s.semester
+        FROM section_subject_assignments a
+        JOIN sections s ON s.id = a.sectionId AND s.isActive = 1
+        LEFT JOIN subjects sub
+          ON sub.code = a.subjectCode
+         AND sub.programCode = s.course
+         AND sub.gradeLevel = s.yearLevel
+         AND sub.isActive = 1
+        WHERE a.teacherId = ? OR (a.teacherId IS NULL AND a.instructor = ?)
+        GROUP BY a.subjectCode, a.sectionId, s.code, s.course, s.yearLevel, s.strand, s.schoolYear, s.semester
+      `, { replacements: [teacherId, teacherName] }),
+      sequelize.query(`
+        SELECT
+          cs.subjectCode,
+          COALESCE(MAX(cs.subjectName), cs.subjectCode) AS subjectDescription,
+          cs.sectionId,
+          s.code AS sectionName,
+          s.course,
+          s.yearLevel,
+          s.strand,
+          s.schoolYear,
+          s.semester
+        FROM class_schedules cs
+        JOIN sections s ON s.id = cs.sectionId AND s.isActive = 1
+        WHERE cs.sectionId IS NOT NULL
+          AND cs.subjectCode IS NOT NULL
+          AND cs.subjectCode <> ''
+          AND cs.subjectCode NOT IN ('HEALTH-BREAK', 'LUNCH-BREAK')
+          AND (cs.teacherId = ? OR (cs.teacherId IS NULL AND cs.teacherName = ?))
+        GROUP BY cs.subjectCode, cs.sectionId, s.code, s.course, s.yearLevel, s.strand, s.schoolYear, s.semester
+      `, { replacements: [teacherId, teacherName] }),
+      sequelize.query(`
+        SELECT sectionId, COUNT(*) AS studentCount
+        FROM enrollment_records
+        WHERE sectionId IS NOT NULL
+          AND status IN ('enrolled', 'active', 'completed')
+        GROUP BY sectionId
+      `),
+    ]);
 
-    res.json(classes || []);
+    const countBySection = new Map(
+      (sectionCounts || []).map(r => [Number(r.sectionId), Number(r.studentCount) || 0])
+    );
+
+    const merged = new Map();
+    const upsertRow = (row) => {
+      if (!row?.sectionId || !row?.subjectCode) return;
+      const key = `${row.sectionId}::${String(row.subjectCode).trim().toUpperCase()}`;
+      const sectionStudentCount = countBySection.get(Number(row.sectionId)) || 0;
+      const rowCount = Number(row.studentCount) || 0;
+      const existing = merged.get(key);
+      if (!existing) {
+        merged.set(key, {
+          subjectCode: row.subjectCode,
+          subjectDescription: row.subjectDescription || row.subjectCode,
+          sectionId: row.sectionId,
+          sectionName: row.sectionName || '',
+          course: row.course || null,
+          yearLevel: row.yearLevel || null,
+          strand: row.strand || null,
+          schoolYear: row.schoolYear || null,
+          semester: row.semester || null,
+          studentCount: Math.max(rowCount, sectionStudentCount),
+        });
+      } else {
+        if ((!existing.subjectDescription || existing.subjectDescription === existing.subjectCode) && row.subjectDescription) {
+          existing.subjectDescription = row.subjectDescription;
+        }
+        existing.studentCount = Math.max(existing.studentCount, rowCount, sectionStudentCount);
+      }
+    };
+
+    (enrolledClasses || []).forEach(upsertRow);
+    (assignedClasses || []).forEach(upsertRow);
+    (scheduledClasses || []).forEach(upsertRow);
+
+    const classes = [...merged.values()].sort((a, b) =>
+      (Number(a.yearLevel) || 0) - (Number(b.yearLevel) || 0) ||
+      String(a.subjectCode || '').localeCompare(String(b.subjectCode || '')) ||
+      String(a.sectionName || '').localeCompare(String(b.sectionName || ''))
+    );
+
+    res.json(classes);
   } catch (err) {
     console.error('getTeacherClasses error:', err);
     res.status(500).json({ error: 'Failed to fetch teacher classes' });
@@ -173,15 +260,35 @@ export const getGradeSheet = async (req, res) => {
 
     if (isNaN(sectionId)) return res.status(400).json({ error: 'Invalid section ID' });
 
-    // Verify teacher is assigned to this subject+section
-    const [[check]] = await sequelize.query(
+    // Verify teacher is assigned to this subject+section (via enrollment_subjects, section_subject_assignments, or class_schedules)
+    const [[checkEs]] = await sequelize.query(
       `SELECT es.id FROM enrollment_subjects es
-       LEFT JOIN sections s ON es.sectionId = s.id
        WHERE (es.teacherId = ? OR (es.teacherId IS NULL AND es.instructor = ?))
          AND es.sectionId = ? AND es.subjectCode = ? LIMIT 1`,
       { replacements: [teacherId, teacherName, sectionId, subjectCode] }
     );
-    if (!check) {
+    let authorized = Boolean(checkEs);
+    if (!authorized) {
+      const [[checkAssign]] = await sequelize.query(
+        `SELECT id FROM section_subject_assignments
+         WHERE sectionId = ? AND subjectCode = ?
+           AND (teacherId = ? OR (teacherId IS NULL AND instructor = ?))
+         LIMIT 1`,
+        { replacements: [sectionId, subjectCode, teacherId, teacherName] }
+      );
+      authorized = Boolean(checkAssign);
+    }
+    if (!authorized) {
+      const [[checkSched]] = await sequelize.query(
+        `SELECT id FROM class_schedules
+         WHERE sectionId = ? AND subjectCode = ?
+           AND (teacherId = ? OR (teacherId IS NULL AND teacherName = ?))
+         LIMIT 1`,
+        { replacements: [sectionId, subjectCode, teacherId, teacherName] }
+      );
+      authorized = Boolean(checkSched);
+    }
+    if (!authorized) {
       return res.status(403).json({ error: 'You are not assigned to this subject in this section' });
     }
 
@@ -190,6 +297,56 @@ export const getGradeSheet = async (req, res) => {
       `SELECT id, code, course, yearLevel, strand, semester, schoolYear FROM sections WHERE id = ?`,
       { replacements: [sectionId] }
     );
+
+    // Auto-backfill missing enrollment_subjects rows for students already enrolled in this section
+    if (section) {
+      const [[subjectMeta]] = await sequelize.query(
+        `SELECT id, code, COALESCE(name, description) AS title, units
+         FROM subjects
+         WHERE code = ? AND programCode = ? AND gradeLevel = ? AND isActive = 1
+         ORDER BY id DESC LIMIT 1`,
+        { replacements: [subjectCode, section.course, section.yearLevel] }
+      );
+      const [[assignMeta]] = await sequelize.query(
+        `SELECT schedule, room FROM section_subject_assignments WHERE sectionId = ? AND subjectCode = ? LIMIT 1`,
+        { replacements: [sectionId, subjectCode] }
+      );
+      const subjectTitle = subjectMeta?.title || subjectCode;
+      const subjectId = subjectMeta?.id || null;
+      const subjectUnits = subjectMeta?.units ?? 0;
+
+      const [missingStudents] = await sequelize.query(
+        `SELECT er.id AS enrollmentId
+         FROM enrollment_records er
+         LEFT JOIN enrollment_subjects es
+           ON es.enrollmentId = er.id AND es.subjectCode = ?
+         WHERE er.sectionId = ?
+           AND er.status IN ('enrolled', 'active', 'completed')
+           AND es.id IS NULL`,
+        { replacements: [subjectCode, sectionId] }
+      );
+      for (const row of (missingStudents || [])) {
+        await sequelize.query(
+          `INSERT INTO enrollment_subjects
+            (enrollmentId, subjectId, subjectCode, subjectDescription, units, sectionId, sectionName, schedule, instructor, teacherId, room, assignedAt, status, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'enrolled', NOW(), NOW())`,
+          {
+            replacements: [
+              row.enrollmentId, subjectId, subjectCode, subjectTitle, subjectUnits,
+              section.id, section.code, assignMeta?.schedule || null,
+              teacherName, teacherId, assignMeta?.room || null,
+            ],
+          }
+        );
+      }
+      // Ensure existing rows in this section+subject have teacherId/instructor synced if unset
+      await sequelize.query(
+        `UPDATE enrollment_subjects
+         SET teacherId = COALESCE(teacherId, ?), instructor = COALESCE(instructor, ?), updatedAt = NOW()
+         WHERE sectionId = ? AND subjectCode = ? AND (teacherId IS NULL OR instructor IS NULL)`,
+        { replacements: [teacherId, teacherName, sectionId, subjectCode] }
+      );
+    }
 
     // Get all students with their grades for this subject
     const [students] = await sequelize.query(`
