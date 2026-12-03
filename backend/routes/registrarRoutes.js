@@ -9,6 +9,7 @@ import {
   updateStudentNumber,
   verifyEnrollment,
   returnEnrollment,
+  rejectEnrollment,
   approveEnrollment,
   scheduleSSCExam,
   bulkScheduleSSCExam,
@@ -42,6 +43,9 @@ router.post('/enrollments/:id/approve', sanitizeBody, validateRemarks, approveEn
 
 // Return enrollment to student with remarks
 router.post('/enrollments/:id/return', sanitizeBody, validateRemarks, returnEnrollment);
+
+// Reject enrollment with reason (allows student to submit a new corrected application)
+router.post('/enrollments/:id/reject', sanitizeBody, validateRemarks, rejectEnrollment);
 
 // SSC — single schedule & result
 router.put('/enrollments/:id/ssc-schedule', sanitizeBody, validateSSCSchedule, scheduleSSCExam);

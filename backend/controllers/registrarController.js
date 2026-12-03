@@ -5,7 +5,7 @@ import {
   normalizeStudentNumber,
 } from "../services/studentNumbers.js";
 import { validateForReview } from "../services/enrollmentReview.js";
-import { sendEnrollmentVerifiedEmail, sendEnrollmentReturnedEmail, sendSSCExamScheduledEmail, sendSSCResultEmail, sendEnrollmentApprovedEmail, sendLifeStatusEmail } from '../services/emailService.js';
+import { sendEnrollmentVerifiedEmail, sendEnrollmentReturnedEmail, sendEnrollmentRejectedEmail, sendSSCExamScheduledEmail, sendSSCResultEmail, sendEnrollmentApprovedEmail, sendLifeStatusEmail } from '../services/emailService.js';
 import { sequelize } from '../models/db.js';
 import { autoAssignSection, moveToSection, removeFromSection } from '../services/sectionAssignment.js';
 
@@ -393,6 +393,56 @@ export const returnEnrollment = async (req, res) => {
   } catch (error) {
     console.error('Return enrollment error:', error);
     res.status(500).json({ error: 'Failed to return enrollment' });
+  }
+};
+
+// ── Reject enrollment (submitted/pending_exam/verified/returned → rejected) ──
+export const rejectEnrollment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { remarks } = req.body;
+    const registrarId = req.user.id;
+
+    if (!remarks || !remarks.trim()) {
+      return res.status(400).json({ error: 'Reason / remarks are required when rejecting an enrollment' });
+    }
+
+    const [[enrollment]] = await sequelize.query(
+      'SELECT * FROM enrollment_records WHERE id = ?',
+      { replacements: [id] }
+    );
+
+    if (!enrollment) return res.status(404).json({ error: 'Enrollment not found' });
+
+    if (!['submitted', 'pending_exam', 'verified', 'returned'].includes(enrollment.status)) {
+      return res.status(400).json({ error: `Cannot reject enrollment with status: ${enrollment.status}` });
+    }
+
+    await sequelize.query(
+      `UPDATE enrollment_records
+       SET status = 'rejected',
+           registrar_remarks = ?,
+           verified_by = ?,
+           verified_at = NOW(),
+           updatedAt = NOW()
+       WHERE id = ?`,
+      { replacements: [remarks.trim(), registrarId, id] }
+    );
+
+    const [[updated]] = await sequelize.query(
+      'SELECT * FROM enrollment_records WHERE id = ?',
+      { replacements: [id] }
+    );
+
+    try {
+      const [[user]] = await sequelize.query('SELECT * FROM users WHERE id = ?', { replacements: [updated.userId] });
+      if (user) await sendEnrollmentRejectedEmail(user, updated, remarks.trim());
+    } catch (_) {}
+
+    res.json({ message: 'Enrollment rejected', enrollment: updated });
+  } catch (error) {
+    console.error('Reject enrollment error:', error);
+    res.status(500).json({ error: 'Failed to reject enrollment' });
   }
 };
 

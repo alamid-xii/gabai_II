@@ -223,6 +223,16 @@ export function MyEnrollments() {
               <h1 className="text-2xl sm:text-3xl font-bold text-[#001840] mb-2">Enrollments</h1>
               <p className="text-gray-600">Manage and track your enrollment forms</p>
             </div>
+            {!loading && !hasActiveEnrollment && (
+              <button
+                type="button"
+                onClick={() => navigate('/enroll')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#102A71] text-white rounded-lg hover:bg-[#001840] transition-all font-medium text-sm shadow-xs"
+              >
+                <FileText className="w-4 h-4" />
+                New Enrollment
+              </button>
+            )}
           </div>
         </div>
 
@@ -341,12 +351,12 @@ export function MyEnrollments() {
                             )}
 
                             {/* Rejection reason */}
-                            {enrollment.status === 'rejected' && enrollment.admin_comments && (
+                            {enrollment.status === 'rejected' && (enrollment.registrar_remarks || enrollment.admin_comments) && (
                               <div className="mt-3 flex items-start gap-2.5 bg-red-50 border border-red-200 rounded-lg px-4 py-2.5">
                                 <XCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
                                 <div>
                                   <p className="text-xs text-red-600 font-medium">Rejection Reason</p>
-                                  <p className="text-sm text-red-800">{enrollment.admin_comments}</p>
+                                  <p className="text-sm text-red-800">{enrollment.registrar_remarks || enrollment.admin_comments}</p>
                                 </div>
                               </div>
                             )}

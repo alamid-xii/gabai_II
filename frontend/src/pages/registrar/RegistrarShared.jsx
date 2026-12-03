@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import {
   ClipboardList, BookOpen, X,
-  Search, ChevronDown, ChevronUp, FileText, CheckCircle2,
+  Search, ChevronDown, ChevronUp, FileText, CheckCircle2, XCircle,
   RotateCcw, Calendar, ClipboardCheck,
   Clock, RefreshCw, Filter, Users, UserX, UserCheck, ArrowRightLeft,
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Hash
@@ -301,6 +301,51 @@ function ReturnModal({ enrollment, onClose, onSuccess }) {
           <button type="button" onClick={onClose} className="flex-1 px-4 py-2 border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">Cancel</button>
           <button type="submit" disabled={loading} className="flex-1 px-4 py-2 bg-orange-500 text-white rounded-lg text-sm font-medium hover:bg-orange-600 transition-colors disabled:opacity-60">
             {loading ? 'Returning...' : 'Return to Student'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Reject Modal ──────────────────────────────────────────────────────────────
+function RejectModal({ enrollment, onClose, onSuccess }) {
+  const [remarks, setRemarks] = useState('');
+  const [loading, setLoading] = useState(false);
+  async function submit(e) {
+    e.preventDefault();
+    if (!remarks.trim()) { toast.error('Reason is required'); return; }
+    if (remarks.trim().length > 1000) { toast.error('Reason must be 1000 characters or less'); return; }
+    setLoading(true);
+    try {
+      const res = await fetch(`${API}/registrar/enrollments/${enrollment.id}/reject`, {
+        method: 'POST', headers: tok(), body: JSON.stringify({ remarks }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || data.message || 'Failed');
+      toast.success('Enrollment rejected. The student may submit a new application.');
+      onSuccess();
+    } catch (err) { toast.error(err.message); }
+    finally { setLoading(false); }
+  }
+  return (
+    <Modal title="Reject Enrollment" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-sm text-gray-600">
+          Reject the application of <span className="font-medium text-[#001840]">{enrollment.firstName} {enrollment.familyName}</span>? The student will be notified and allowed to submit a new application (e.g., for the correct grade level).
+        </p>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Reason for Rejection <span className="text-red-500">*</span></label>
+          <textarea value={remarks} onChange={e => setRemarks(e.target.value)} rows={4} required
+            maxLength={1000}
+            placeholder="e.g., Incorrect grade level selected. Please submit a new application for Grade 7."
+            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-200 focus:border-red-400 resize-none" />
+          <p className="text-xs text-gray-400 text-right mt-0.5">{remarks.length}/1000</p>
+        </div>
+        <div className="flex gap-3">
+          <button type="button" onClick={onClose} className="flex-1 px-4 py-2 border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">Cancel</button>
+          <button type="submit" disabled={loading} className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-60">
+            {loading ? 'Rejecting...' : 'Reject Application'}
           </button>
         </div>
       </form>
@@ -901,6 +946,7 @@ export function EnrollmentDetail({ enrollmentId, enrollment: rowData, onClose, o
 
   const canApprove = !loading && !detailError && (e.enrollmentType === 'old' || !documentsError) && ['submitted', 'verified'].includes(status);
   const canReturn = ['submitted', 'verified'].includes(status);
+  const canReject = ['submitted', 'pending_exam', 'verified', 'returned'].includes(status);
   const canScheduleSSC = isJHS && e.sscApplied && status === 'pending_exam' && !e.sscExamDate;
   const canRecordSSC = isJHS && status === 'pending_exam' && !!e.sscExamDate && !e.sscResult;
 
@@ -975,6 +1021,12 @@ export function EnrollmentDetail({ enrollmentId, enrollment: rowData, onClose, o
               <RotateCcw size={13} /> Return
             </button>
           )}
+          {canReject && (
+            <button onClick={() => setActiveModal('reject')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 transition-colors">
+              <XCircle size={13} /> Reject
+            </button>
+          )}
           {canScheduleSSC && (
             <button onClick={() => setActiveModal('ssc-schedule')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-yellow-500 text-white rounded-lg text-xs font-medium hover:bg-yellow-600 transition-colors">
@@ -1009,6 +1061,7 @@ export function EnrollmentDetail({ enrollmentId, enrollment: rowData, onClose, o
       {activeModal === 'approve' && <ApproveModal enrollment={e} onClose={() => setActiveModal(null)} onSuccess={handleModalSuccess} />}
       {activeModal === 'edit-student-id' && <EditStudentIdModal enrollment={e} onClose={() => setActiveModal(null)} onSuccess={handleModalSuccess} />}
       {activeModal === 'return' && <ReturnModal enrollment={e} onClose={() => setActiveModal(null)} onSuccess={handleModalSuccess} />}
+      {activeModal === 'reject' && <RejectModal enrollment={e} onClose={() => setActiveModal(null)} onSuccess={handleModalSuccess} />}
       {activeModal === 'ssc-schedule' && <SSCScheduleModal enrollment={e} onClose={() => setActiveModal(null)} onSuccess={handleModalSuccess} />}
       {activeModal === 'ssc-result' && <SSCResultModal enrollment={e} onClose={() => setActiveModal(null)} onSuccess={handleModalSuccess} />}
       {activeModal === 'life-status' && <LifeStatusModal enrollment={e} onClose={() => setActiveModal(null)} onSuccess={handleModalSuccess} />}
