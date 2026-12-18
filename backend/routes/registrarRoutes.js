@@ -19,6 +19,11 @@ import {
   assignEnrollmentSection,
   removeEnrollmentSection,
 } from '../controllers/registrarController.js';
+import {
+  getGraduationCandidates,
+  getBatchSoData,
+  markBatchGraduated,
+} from '../controllers/graduationController.js';
 import { sanitizeBody, validateRemarks, validateSSCSchedule, validateSSCResult } from '../middleware/validate.js';
 
 const router = express.Router();
@@ -64,5 +69,10 @@ router.get('/students', getStudentsByLifeStatus);
 // ── Section Assignment ───────────────────────────────────────────────────────
 router.post('/enrollments/:id/assign-section', sanitizeBody, assignEnrollmentSection);
 router.delete('/enrollments/:id/assign-section', removeEnrollmentSection);
+
+// ── Grade 12 Graduation / DepEd Special Order (SO) ───────────────────────────
+router.get('/graduation/candidates', getGraduationCandidates);
+router.get('/graduation/batch-so', getBatchSoData);
+router.post('/graduation/mark-graduated', sanitizeBody, markBatchGraduated);
 
 export default router;

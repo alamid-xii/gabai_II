@@ -1,7 +1,7 @@
 import { useAdmissionSettings } from "../../hooks/useAdmissionSettings";
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { BookOpen, School, ArrowLeft, FlaskConical, X, Upload, FileText, Loader2, CheckCircle2, UserCheck, ArrowRight, AlertTriangle } from 'lucide-react';
+import { BookOpen, School, ArrowLeft, FlaskConical, X, Upload, FileText, Loader2, CheckCircle2, UserCheck, ArrowRight, AlertTriangle, Award } from 'lucide-react';
 import { toast } from 'sonner';
 import { API } from '../../config/api';
 import { allowedEnrollmentTypes, ENROLLMENT_TYPE_LABELS } from '../../utils/enrollmentTypes';
@@ -80,6 +80,7 @@ export function LevelSelection() {
   const [submittingSSC, setSubmittingSSC] = useState(false);
   const [sscDone, setSscDone] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [graduatedRecord, setGraduatedRecord] = useState(null);
   const [existingEnrollment, setExistingEnrollment] = useState(null);
   const [passedSSCApplication, setPassedSSCApplication] = useState(null);
   const [failedSSCApplication, setFailedSSCApplication] = useState(null);
@@ -110,6 +111,15 @@ export function LevelSelection() {
       setActiveSchoolYear(currentActiveYear || '');
       setActiveEnrollmentTypes(sy?.activeEnrollmentTypes || null);
       const enrollments = Array.isArray(data) ? data : (data.enrollments || []);
+
+      // Permanent lock: Graduated Grade 12 (SHS) students cannot re-enroll
+      const graduated = enrollments.find(
+        (e) =>
+          String(e.gradeLevel || '').trim() === 'Grade 12' &&
+          e.lifeStatus === 'completed' &&
+          Boolean(String(e.soNumber || '').trim())
+      );
+      if (graduated) { setGraduatedRecord(graduated); setChecking(false); return; }
 
       const passedSSC = enrollments.find(enrollment => enrollment.sscApplied && enrollment.sscResult === 'passed' && !enrollment.firstName && ['draft', 'submitted'].includes(enrollment.status) && (!currentActiveYear || enrollment.academicYear === currentActiveYear));
       if (passedSSC) { setPassedSSCApplication(passedSSC); setClassChoice(passedSSC.sscClass || 'SSC'); setChecking(false); return; }
@@ -156,6 +166,34 @@ export function LevelSelection() {
   }
 
   if (settingsError && !settings) return <div className="p-8 text-center"><p>{settingsError}</p><button onClick={retrySettings} className="mt-3 underline">Try again</button></div>;
+
+  if (graduatedRecord) {
+    return (
+      <div className="min-h-[calc(100svh-4rem)] lg:min-h-[calc(100svh-5rem)] bg-white flex items-center justify-center p-4">
+        <div className="max-w-lg w-full rounded-2xl border border-gray-200 shadow-lg overflow-hidden">
+          <div className="bg-gradient-to-r from-[#001840] to-[#102A71] text-white p-6 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-[#F5C400]/20 text-[#F5C400] flex items-center justify-center mx-auto mb-3">
+              <Award className="w-8 h-8" />
+            </div>
+            <h1 className="text-xl font-bold">Senior High School Graduate</h1>
+            <p className="text-xs text-[#F5C400] font-semibold mt-1">{graduatedRecord.soNumber}</p>
+          </div>
+          <div className="p-6 text-center space-y-4">
+            <p className="text-sm text-gray-600">
+              Your Grade 12 record ({graduatedRecord.strand || 'SHS'}, S.Y. {graduatedRecord.academicYear}) has already been finalized for graduation under DepEd Special Order <strong>{graduatedRecord.soNumber}</strong>. High School re-enrollment is permanently closed.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/my-enrollments')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#001840] hover:bg-[#102A71] text-white text-sm font-semibold transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" /> View My Enrollment Records
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (passedSSCApplication) {
     const proceed = async () => {

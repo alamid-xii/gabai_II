@@ -10,3 +10,4 @@ Thumbs.db
 database.sqlite
 artifacts/
 backend/public/uploads/documents/
+backend/backups/

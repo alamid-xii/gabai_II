@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { StatusBadge, LifeStatusBadge, EnrollmentDetail, RegistrarPagination, AssignSectionModal } from "./RegistrarShared";
 import { API, tok, STATUS_CFG } from "./registrarConfig";
+import { ReportPreviewModal } from "../../components/reports/ReportPreviewModal";
+import { exportStyledExcelReport } from "../../utils/excelReportBuilder";
 
 export function EnrollmentsTab({ onActionSuccess }) {
   const [queryParams, setQueryParams] = useSearchParams();
@@ -78,6 +80,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
   const [reviewingEnrollment, setReviewingEnrollment] = useState(null);
   const [pageSize] = useState(10);
   const [exporting, setExporting] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const headerContainer = usePortalSlot('registrar-header-slot', false, 'flex-1 flex items-center justify-end gap-2 flex-wrap ml-auto');
   const visibleEnrollment = applicationId && reviewingEnrollment && String(reviewingEnrollment.id) === applicationId ? reviewingEnrollment : null;
 
@@ -177,6 +180,23 @@ export function EnrollmentsTab({ onActionSuccess }) {
 
   const hasActiveFilters = Boolean(search || statusFilter || levelFilter || effectiveGradeFilter || yearFilter || typeFilter);
 
+  const buildExportRows = () => enrollments.map((e, i) => ({
+    '#': i + 1,
+    'Student Name': `${e.firstName || ''} ${e.familyName || ''}`.trim() || e.user_name || '',
+    'Student No.': e.studentNumber || '',
+    'LRN': e.lrn || '',
+    'Education Level': e.educationLevel || '',
+    'Grade Level': e.gradeLevel || '',
+    'Program / Strand': e.educationLevel === 'JHS'
+      ? ((e.strand === 'SSC' || e.sscClass === 'SSC' || (!e.sscClass && Number(e.sscApplied) === 1 && e.sscResult !== 'failed')) ? 'SSC' : 'Regular')
+      : (e.course || e.strand || ''),
+    'Status': STATUS_CFG[e.status]?.label || e.status || '',
+    'Life Status': e.lifeStatus || 'Active',
+    'Academic Year': e.academicYear || '',
+    'Email': e.user_email || '',
+    'Date Submitted': e.createdAt ? new Date(e.createdAt).toLocaleDateString('en-PH') : '',
+  }));
+
   async function exportToExcel() {
     if (enrollments.length === 0) {
       toast.error('No enrollments to export');
@@ -184,31 +204,7 @@ export function EnrollmentsTab({ onActionSuccess }) {
     }
     setExporting(true);
     try {
-      const XLSX = await import('xlsx');
-      const rows = enrollments.map((e, i) => ({
-        '#': i + 1,
-        'Student Name': `${e.firstName || ''} ${e.familyName || ''}`.trim() || e.user_name || '',
-        'Student No.': e.studentNumber || '',
-        'LRN': e.lrn || '',
-        'Education Level': e.educationLevel || '',
-        'Grade Level': e.gradeLevel || '',
-        'Program / Strand': e.educationLevel === 'JHS'
-          ? ((e.strand === 'SSC' || e.sscClass === 'SSC' || (!e.sscClass && Number(e.sscApplied) === 1 && e.sscResult !== 'failed')) ? 'SSC' : 'Regular')
-          : (e.course || e.strand || ''),
-        'Status': STATUS_CFG[e.status]?.label || e.status || '',
-        'Life Status': e.lifeStatus || 'Active',
-        'Academic Year': e.academicYear || '',
-        'Email': e.user_email || '',
-        'Date Submitted': e.createdAt ? new Date(e.createdAt).toLocaleDateString('en-PH') : '',
-      }));
-
-      const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [
-        { wch: 4 }, { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 12 },
-        { wch: 12 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 12 },
-        { wch: 24 }, { wch: 14 }
-      ];
-      const wb = XLSX.utils.book_new();
+      const rows = buildExportRows();
       const parts = ['EMC_Enrollments'];
       if (yearFilter === 'all') {
         parts.push('AllYears');
@@ -217,22 +213,28 @@ export function EnrollmentsTab({ onActionSuccess }) {
       } else if (activeYear) {
         parts.push(activeYear.replace(/\s+/g, ''));
       }
-
-      if (levelFilter) {
-        parts.push(levelFilter);
-      }
-
+      if (levelFilter) parts.push(levelFilter);
+      if (effectiveGradeFilter) parts.push(`Grade${effectiveGradeFilter}`);
       if (statusFilter) {
         const statusLabel = STATUS_CFG[statusFilter]?.label || statusFilter;
         parts.push(statusLabel.replace(/\s+/g, ''));
       }
-
       parts.push(new Date().toISOString().slice(0, 10));
       const filename = `${parts.join('_')}.xlsx`;
 
-      const sheetName = `Enrollments ${yearFilter || activeYear || 'All'}`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Enrollments';
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
-      XLSX.writeFile(wb, filename);
+      await exportStyledExcelReport({
+        filename,
+        title: 'Enrollments Report',
+        sheetName: `Enrollments ${yearFilter || activeYear || 'All'}`,
+        metadata: [
+          { label: 'School Year', value: yearFilter === 'all' ? 'All Years' : (yearFilter || activeYear || 'Current') },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: effectiveGradeFilter ? `Grade ${effectiveGradeFilter}` : 'All Grades' },
+          { label: 'Status', value: statusFilter ? (STATUS_CFG[statusFilter]?.label || statusFilter) : 'All Statuses' },
+        ],
+        rows,
+        colWidths: [5, 24, 14, 15, 14, 12, 16, 15, 13, 13, 25, 14],
+      });
       toast.success(`Exported ${enrollments.length} enrollment${enrollments.length !== 1 ? 's' : ''} to ${filename}`);
     } catch (err) {
       toast.error('Export failed: ' + err.message);
@@ -407,16 +409,16 @@ export function EnrollmentsTab({ onActionSuccess }) {
               <RefreshCw size={14} />
             </button>
 
-            {/* Excel Export */}
+            {/* Excel Export / Preview & Print */}
             <button
               type="button"
-              onClick={exportToExcel}
+              onClick={() => setPreviewOpen(true)}
               disabled={exporting || enrollments.length === 0}
-              title="Export to Excel"
+              title="Preview, Print, or Export to Excel"
               className="inline-flex items-center gap-1.5 px-3 py-2 border border-green-200 bg-green-50 text-green-700 rounded-lg text-xs sm:text-sm font-medium hover:bg-green-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
             >
               <Download size={14} />
-              {exporting ? 'Exporting...' : 'Excel'}
+              {exporting ? 'Exporting...' : 'Report'}
             </button>
 
             {/* Clear filters button */}
@@ -641,6 +643,23 @@ export function EnrollmentsTab({ onActionSuccess }) {
           }}
         />
       )}
+
+      <ReportPreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Enrollments Report"
+        subtitle="Preview, print, or download the filtered enrollment records"
+        metadata={[
+          { label: 'School Year', value: yearFilter === 'all' ? 'All Years' : (yearFilter || activeYear || 'Current') },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: effectiveGradeFilter ? `Grade ${effectiveGradeFilter}` : 'All Grades' },
+          { label: 'Status', value: statusFilter ? (STATUS_CFG[statusFilter]?.label || statusFilter) : 'All Statuses' },
+        ]}
+        rows={previewOpen ? buildExportRows() : []}
+        onDownload={exportToExcel}
+        downloadLabel="Download Excel"
+        downloading={exporting}
+      />
     </div>
   );
 }

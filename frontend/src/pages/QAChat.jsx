@@ -127,9 +127,13 @@ export const QAChat = forwardRef(function QAChat({ isOverlay = false } = {}, ref
     setSuggestedQuestions([]);
 
     try {
+      const token = localStorage.getItem("token");
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
       const response = await fetch(`${API}/chat/message`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           message: text,
           sessionId,

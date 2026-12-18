@@ -276,6 +276,36 @@ export const createEnrollment = async (req, res) => {
       body.sscApplied = false;
     }
 
+    // ── Permanent lock: Graduated Grade 12 (SHS) students cannot re-enroll ────
+    const submittedLrn = String(req.body.lrn || '').trim();
+    const gradCheckQuery = submittedLrn
+      ? `SELECT id, soNumber, graduationDate, academicYear
+         FROM enrollment_records
+         WHERE gradeLevel = 'Grade 12'
+           AND lifeStatus = 'completed'
+           AND soNumber IS NOT NULL AND TRIM(soNumber) <> ''
+           AND (userId = ? OR lrn = ?)
+         LIMIT 1`
+      : `SELECT id, soNumber, graduationDate, academicYear
+         FROM enrollment_records
+         WHERE gradeLevel = 'Grade 12'
+           AND lifeStatus = 'completed'
+           AND soNumber IS NOT NULL AND TRIM(soNumber) <> ''
+           AND userId = ?
+         LIMIT 1`;
+    const [graduatedRows] = await sequelize.query(gradCheckQuery, {
+      replacements: submittedLrn ? [req.user.id, submittedLrn] : [req.user.id],
+    });
+    if (graduatedRows && graduatedRows.length > 0) {
+      const grad = graduatedRows[0];
+      return res.status(403).json({
+        graduated: true,
+        soNumber: grad.soNumber,
+        graduationDate: grad.graduationDate,
+        message: `You have already graduated from Senior High School (Grade 12) under Special Order ${grad.soNumber}. High school re-enrollment is no longer permitted.`,
+      });
+    }
+
     // ── One enrollment per student per school year ────────────────────────────
     // Fetch the active school year first so we can scope the uniqueness check
     let activeYear = null;

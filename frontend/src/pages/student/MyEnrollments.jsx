@@ -6,7 +6,7 @@ import { getUserEnrollments, downloadEnrollmentPDF, deleteEnrollment } from '../
 import {
   FileText, Download, Eye, Trash2, Plus, Upload,
   CheckCircle, Clock, XCircle, AlertCircle, Calendar, BookOpen,
-  UserX, ArrowRightLeft, RotateCcw, FlaskConical, Loader2
+  UserX, ArrowRightLeft, RotateCcw, FlaskConical, Loader2, Award
 } from 'lucide-react';
 import { API } from '../../config/api';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
@@ -204,8 +204,16 @@ export function MyEnrollments() {
       ? currentEnrollments.filter(e => e.status === 'enrolled' || e.status === 'subjects_enrolled')
       : currentEnrollments.filter(e => (e.status || 'draft') === filterStatus);
 
+  // Permanent graduation check: Grade 12 completed with an official DepEd SO Number
+  const graduatedRecord = enrollments.find(
+    (e) =>
+      String(e.gradeLevel || '').trim() === 'Grade 12' &&
+      e.lifeStatus === 'completed' &&
+      Boolean(String(e.soNumber || '').trim())
+  );
+
   // Active for the CURRENT active school year (blocks starting a duplicate application for the same year)
-  const hasActiveEnrollment = enrollments.some(e =>
+  const hasActiveEnrollment = Boolean(graduatedRecord) || enrollments.some(e =>
     !['rejected', 'completed', 'draft'].includes(e.status) &&
     (!activeYear || !e.academicYear || e.academicYear === activeYear)
   );
@@ -235,6 +243,29 @@ export function MyEnrollments() {
             )}
           </div>
         </div>
+
+        {/* Graduated SHS Banner */}
+        {!loading && graduatedRecord && (
+          <div className="mb-6 rounded-2xl bg-gradient-to-r from-[#001840] to-[#102A71] text-white p-5 shadow-md border border-[#F5C400]/40 flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-[#F5C400]/20 text-[#F5C400] flex items-center justify-center shrink-0">
+              <Award className="w-6 h-6" />
+            </div>
+            <div className="flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold">Senior High School Graduate</h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#F5C400] text-[#001840] text-xs font-bold">
+                  {graduatedRecord.soNumber}
+                </span>
+              </div>
+              <p className="text-sm text-white/85 mt-1">
+                Congratulations! You have officially graduated from Grade 12
+                {graduatedRecord.strand ? ` (${graduatedRecord.strand})` : ''}
+                {graduatedRecord.graduationDate ? ` on ${new Date(graduatedRecord.graduationDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}` : ''}.
+                Your High School enrollment records are permanently archived and new High School applications are closed.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Enrollments List */}
         <div className="bg-white rounded-xl shadow-lg border border-gray-200">
@@ -288,8 +319,16 @@ export function MyEnrollments() {
                               </h3>
                               <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full border ${statusConfig.color} text-sm font-medium`}>
                                 <StatusIcon className="w-4 h-4" />
-                                {statusConfig.label}
+                                {String(enrollment.gradeLevel || '').trim() === 'Grade 12' && enrollment.lifeStatus === 'completed' && enrollment.soNumber
+                                  ? 'Graduated'
+                                  : statusConfig.label}
                               </div>
+                              {enrollment.soNumber && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-xs font-semibold">
+                                  <Award className="w-3.5 h-3.5" />
+                                  {enrollment.soNumber}
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600">

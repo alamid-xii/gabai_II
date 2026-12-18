@@ -12,6 +12,8 @@ import {
 import { LifeStatusBadge, RegistrarPagination } from "./RegistrarShared";
 import { API, tok } from "./registrarConfig";
 import { SectionFormModal, formatSectionGradeRange } from "../../components/sections/SectionFormModal";
+import { ReportPreviewModal } from "../../components/reports/ReportPreviewModal";
+import { exportStyledExcelReport } from "../../utils/excelReportBuilder";
 
 // ── Sections Tab ──────────────────────────────────────────────────────────────
 export function SectionsTab() {
@@ -33,6 +35,7 @@ export function SectionsTab() {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(10);
   const [exporting, setExporting] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const headerContainer = usePortalSlot('registrar-header-slot', true, 'flex-1 flex items-center justify-end gap-2 flex-wrap ml-auto');
 
 
@@ -168,6 +171,22 @@ export function SectionsTab() {
   const totalPages = Math.ceil(filteredSections.length / pageSize);
   const paginated = filteredSections.slice((page - 1) * pageSize, page * pageSize);
 
+  const buildExportRows = () => filteredSections.map((s, i) => ({
+    '#': i + 1,
+    'Section Code': s.code || '',
+    'Education Level': s.course || '',
+    'Grade Level': `Grade ${s.yearLevel || ''}`,
+    'Program / Strand': s.strand || (s.course === 'JHS' ? 'Regular' : ''),
+    'Adviser': s.instructor || '',
+    'Schedule': s.schedule || '',
+    'Room': s.room || '',
+    'Enrolled': s.currentEnrollment || 0,
+    'Capacity': s.capacity || 0,
+    'Status': (s.currentEnrollment || 0) >= (s.capacity || 0) ? 'Full' : 'Available',
+    'Semester': s.semester || '',
+    'School Year': s.schoolYear || '',
+  }));
+
   async function exportToExcel() {
     if (filteredSections.length === 0) {
       toast.error('No sections to export');
@@ -175,51 +194,35 @@ export function SectionsTab() {
     }
     setExporting(true);
     try {
-      const XLSX = await import('xlsx');
-      const rows = filteredSections.map((s, i) => ({
-        '#': i + 1,
-        'Section Code': s.code || '',
-        'Education Level': s.course || '',
-        'Grade Level': `Grade ${s.yearLevel || ''}`,
-        'Program / Strand': s.strand || (s.course === 'JHS' ? 'Regular' : ''),
-        'Adviser': s.instructor || '',
-        'Schedule': s.schedule || '',
-        'Room': s.room || '',
-        'Enrolled': s.currentEnrollment || 0,
-        'Capacity': s.capacity || 0,
-        'Status': (s.currentEnrollment || 0) >= (s.capacity || 0) ? 'Full' : 'Available',
-        'Semester': s.semester || '',
-        'School Year': s.schoolYear || '',
-      }));
-
-      const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [
-        { wch: 4 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, { wch: 16 },
-        { wch: 20 }, { wch: 20 }, { wch: 12 }, { wch: 10 }, { wch: 10 },
-        { wch: 12 }, { wch: 14 }, { wch: 12 }
-      ];
-
-      const wb = XLSX.utils.book_new();
+      const rows = buildExportRows();
       const parts = ['EMC_Sections'];
       if (schoolYearFilter === 'all') {
         parts.push('AllYears');
       } else if (schoolYearFilter) {
         parts.push(schoolYearFilter.replace(/\s+/g, ''));
       }
-
       if (levelFilter) parts.push(levelFilter);
       if (gradeFilter) parts.push(gradeFilter.replace(/\s+/g, ''));
       if (programFilter) parts.push(programFilter.replace(/\s+/g, ''));
       if (capacityFilter && capacityFilter !== 'all') {
         parts.push(capacityFilter === 'full' ? 'Full' : 'Available');
       }
-
       parts.push(new Date().toISOString().slice(0, 10));
       const filename = `${parts.join('_')}.xlsx`;
 
-      const sheetName = `Sections ${schoolYearFilter || 'All'}`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Sections';
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
-      XLSX.writeFile(wb, filename);
+      await exportStyledExcelReport({
+        filename,
+        title: 'Sections Summary Report',
+        sheetName: `Sections ${schoolYearFilter || 'All'}`,
+        metadata: [
+          { label: 'School Year', value: schoolYearFilter === 'all' ? 'All Years' : (schoolYearFilter || 'Current') },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: gradeFilter || 'All Grades' },
+          { label: 'Program / Strand', value: programFilter || 'All' },
+        ],
+        rows,
+        colWidths: [5, 16, 12, 12, 16, 22, 22, 12, 10, 10, 12, 14, 13],
+      });
       toast.success(`Exported ${filteredSections.length} section${filteredSections.length !== 1 ? 's' : ''} to ${filename}`);
     } catch (err) {
       toast.error('Export failed: ' + err.message);
@@ -403,15 +406,15 @@ export function SectionsTab() {
               New Section
             </button>
 
-            {/* 7. Excel Export */}
+            {/* 7. Report Preview / Print / Export */}
             <button
-              onClick={exportToExcel}
+              onClick={() => setPreviewOpen(true)}
               disabled={exporting || filteredSections.length === 0}
-              title="Export to Excel"
+              title="Preview, Print, or Export to Excel"
               className="flex items-center gap-1.5 px-3.5 py-2 border border-green-200 bg-green-50 text-green-700 rounded-lg text-sm font-medium hover:bg-green-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Download size={14} />
-              {exporting ? 'Exporting...' : 'Excel'}
+              {exporting ? 'Exporting...' : 'Report'}
             </button>
 
             {/* Clear filters button if any filter is active */}
@@ -597,6 +600,23 @@ export function SectionsTab() {
           onSaved={() => { setFormModal(null); loadSections(); }}
         />
       )}
+
+      <ReportPreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Sections Summary Report"
+        subtitle="Preview, print, or download the filtered sections summary"
+        metadata={[
+          { label: 'School Year', value: schoolYearFilter === 'all' ? 'All Years' : (schoolYearFilter || 'Current') },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: gradeFilter || 'All Grades' },
+          { label: 'Program / Strand', value: programFilter || 'All' },
+        ]}
+        rows={previewOpen ? buildExportRows() : []}
+        onDownload={exportToExcel}
+        downloadLabel="Download Excel"
+        downloading={exporting}
+      />
     </div>
   );
 }
@@ -609,6 +629,7 @@ function SectionDetailView({ section, onBack }) {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(10);
   const [exporting, setExporting] = useState(false);
+  const [rosterPreviewOpen, setRosterPreviewOpen] = useState(false);
   const [showSubjects, setShowSubjects] = useState(true);
 
   const loadData = useCallback(async ({ silent = false } = {}) => {
@@ -661,6 +682,24 @@ function SectionDetailView({ section, onBack }) {
   const totalPages = Math.ceil(filteredStudents.length / pageSize);
   const paginated = filteredStudents.slice((page - 1) * pageSize, page * pageSize);
 
+  const buildStudentExportRows = () => filteredStudents.map((st, i) => ({
+    '#': i + 1,
+    'Last Name': st.familyName || '',
+    'First Name': st.firstName || '',
+    'Middle Name': st.middleName || '',
+    'Student No.': st.studentNumber || '',
+    'LRN': st.lrn || '',
+    'Sex': st.sex || '',
+    'Education Level': st.educationLevel || sec.course || '',
+    'Grade Level': st.gradeLevel || `Grade ${sec.yearLevel || ''}`,
+    'Section': sec.code || '',
+    'Class Adviser': sec.instructor || '',
+    'Enrollment Type': st.enrollmentType || 'Regular',
+    'Life Status': st.lifeStatus || 'Active',
+    'Status': st.status || 'Approved',
+    'Date Enrolled': st.createdAt ? new Date(st.createdAt).toLocaleDateString('en-PH') : '',
+  }));
+
   async function exportStudentsToExcel() {
     if (allStudents.length === 0) {
       toast.error('No students to export');
@@ -668,30 +707,21 @@ function SectionDetailView({ section, onBack }) {
     }
     setExporting(true);
     try {
-      const XLSX = await import('xlsx');
-      const rows = filteredStudents.map((st, i) => ({
-        '#': i + 1,
-        'Last Name': st.familyName || '',
-        'First Name': st.firstName || '',
-        'Middle Name': st.middleName || '',
-        'Student No.': st.studentNumber || '',
-        'LRN': st.lrn || '',
-        'Sex': st.sex || '',
-        'Education Level': st.educationLevel || sec.course || '',
-        'Grade Level': st.gradeLevel || `Grade ${sec.yearLevel || ''}`,
-        'Section': sec.code || '',
-        'Class Adviser': sec.instructor || '',
-        'Enrollment Type': st.enrollmentType || 'Regular',
-        'Life Status': st.lifeStatus || 'Active',
-        'Status': st.status || 'Approved',
-        'Date Enrolled': st.createdAt ? new Date(st.createdAt).toLocaleDateString('en-PH') : '',
-      }));
-      const ws = XLSX.utils.json_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      const safeSheet = `${sec.code || 'Section'}_Students`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Students';
-      XLSX.utils.book_append_sheet(wb, ws, safeSheet);
+      const rows = buildStudentExportRows();
       const safeFile = String(sec.code || 'Section').replace(/[^a-zA-Z0-9_-]/g, '_');
-      XLSX.writeFile(wb, `EMC_${safeFile}_Students_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const filename = `EMC_${safeFile}_Students_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      await exportStyledExcelReport({
+        filename,
+        title: `Section Student Roster — ${sec.code}`,
+        sheetName: `${sec.code || 'Section'}_Students`,
+        metadata: [
+          { label: 'Section', value: sec.code },
+          { label: 'Level & Grade', value: `${sec.course} • Grade ${sec.yearLevel}` },
+          { label: 'Adviser', value: sec.instructor || 'Not Assigned' },
+          { label: 'School Year', value: sec.schoolYear || 'Current' },
+        ],
+        rows,
+      });
       toast.success(`Exported ${rows.length} students to Excel`);
     } catch (err) {
       toast.error('Export failed: ' + err.message);
@@ -748,12 +778,12 @@ function SectionDetailView({ section, onBack }) {
             <RefreshCw size={14} className={loading ? "animate-spin text-[#001840]" : ""} />
           </button>
           <button
-            onClick={exportStudentsToExcel}
+            onClick={() => setRosterPreviewOpen(true)}
             disabled={exporting || allStudents.length === 0}
             className="flex items-center gap-1.5 px-3.5 py-2 border border-green-200 bg-green-50 text-green-700 rounded-lg text-xs font-semibold hover:bg-green-100 transition-colors disabled:opacity-40"
           >
             <Download size={13} />
-            {exporting ? 'Exporting...' : 'Export Excel'}
+            {exporting ? 'Exporting...' : 'Preview & Export'}
           </button>
         </div>
       </div>
@@ -992,6 +1022,23 @@ function SectionDetailView({ section, onBack }) {
           </>
         )}
       </div>
+
+      <ReportPreviewModal
+        open={rosterPreviewOpen}
+        onClose={() => setRosterPreviewOpen(false)}
+        title={`Section Roster — ${sec.code}`}
+        subtitle={`Preview, print, or download enrolled students for ${sec.course} Grade ${sec.yearLevel} (${sec.code})`}
+        metadata={[
+          { label: 'Section', value: sec.code },
+          { label: 'Level & Grade', value: `${sec.course} • Grade ${sec.yearLevel}` },
+          { label: 'Adviser', value: sec.instructor || 'Not Assigned' },
+          { label: 'School Year', value: sec.schoolYear || 'Current' },
+        ]}
+        rows={rosterPreviewOpen ? buildStudentExportRows() : []}
+        onDownload={exportStudentsToExcel}
+        downloadLabel="Download Excel"
+        downloading={exporting}
+      />
     </div>
   );
 }

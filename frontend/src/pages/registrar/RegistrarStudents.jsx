@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Archive, Download, Hash, RefreshCw, Search, UserX, Users, X } from "lucide-react";
 import { LifeStatusBadge, LifeStatusModal, EditStudentIdModal, RegistrarPagination } from "./RegistrarShared";
 import { API, tok, LIFE_STATUS_CFG } from "./registrarConfig";
+import { ReportPreviewModal } from "../../components/reports/ReportPreviewModal";
+import { exportStyledExcelReport } from "../../utils/excelReportBuilder";
 
 const ARCHIVED_STATUSES = ['dropped', 'transferred_out'];
 
@@ -24,6 +26,7 @@ const ARCHIVED_STATUS_OPTIONS = [
 export function StudentsTab() {
   const [allStudents, setAllStudents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [viewMode, setViewMode] = useState('active'); // 'active' | 'archived'
   const [search, setSearch] = useState('');
   const [lifeStatusFilter, setLifeStatusFilter] = useState('all');
@@ -198,52 +201,40 @@ export function StudentsTab() {
     return pool.filter(s => s.lifeStatus === lifeStatusFilter);
   }, [viewMode, activeStudents, archivedStudents, lifeStatusFilter]);
 
+  const buildExportRows = () => students.map((s, i) => ({
+    '#': i + 1,
+    'Last Name': s.familyName || '',
+    'First Name': s.firstName || '',
+    'Middle Name': s.middleName || '',
+    'Student No.': s.studentNumber || '',
+    'LRN': s.lrn || '',
+    'Sex': s.sex || '',
+    'Date of Birth': s.dateOfBirth || '',
+    'Education Level': s.educationLevel || '',
+    'Grade Level': s.gradeLevel || '',
+    'Program / Strand': s.educationLevel === 'JHS'
+      ? ((s.strand === 'SSC' || s.sscClass === 'SSC' || (!s.sscClass && Number(s.sscApplied) === 1 && s.sscResult !== 'failed')) ? 'SSC' : 'Regular')
+      : (s.strand || ''),
+    'Section': s.sectionName || '',
+    'Enrollment Type': s.enrollmentType || '',
+    'Student Type': s.studentType || '',
+    'School Year': s.academicYear || '',
+    'App. Status': s.status || '',
+    'Life Status': s.lifeStatus === 'transferred_in' || !s.lifeStatus
+      ? 'Enrolled'
+      : (LIFE_STATUS_CFG[s.lifeStatus]?.label || s.lifeStatus),
+    'Status Date': s.lifeStatusDate || '',
+    'Status Reason': s.lifeStatusReason || '',
+    'Destination School': s.destinationSchool || '',
+    'Email': s.user_email || '',
+    'Date Enrolled': s.createdAt ? new Date(s.createdAt).toLocaleDateString('en-PH') : '',
+  }));
+
   async function exportToExcel() {
     if (students.length === 0) { toast.error('No students to export'); return; }
     setExporting(true);
     try {
-      const XLSX = await import('xlsx');
-      const rows = students.map((s, i) => ({
-        '#': i + 1,
-        'Last Name': s.familyName || '',
-        'First Name': s.firstName || '',
-        'Middle Name': s.middleName || '',
-        'Student No.': s.studentNumber || '',
-        'LRN': s.lrn || '',
-        'Sex': s.sex || '',
-        'Date of Birth': s.dateOfBirth || '',
-        'Education Level': s.educationLevel || '',
-        'Grade Level': s.gradeLevel || '',
-        'Program / Strand': s.educationLevel === 'JHS'
-          ? ((s.strand === 'SSC' || s.sscClass === 'SSC' || (!s.sscClass && Number(s.sscApplied) === 1 && s.sscResult !== 'failed')) ? 'SSC' : 'Regular')
-          : (s.strand || ''),
-        'Section': s.sectionName || '',
-        'Enrollment Type': s.enrollmentType || '',
-        'Student Type': s.studentType || '',
-        'School Year': s.academicYear || '',
-        'App. Status': s.status || '',
-        'Life Status': s.lifeStatus === 'transferred_in' || !s.lifeStatus
-          ? 'Enrolled'
-          : (LIFE_STATUS_CFG[s.lifeStatus]?.label || s.lifeStatus),
-        'Status Date': s.lifeStatusDate || '',
-        'Status Reason': s.lifeStatusReason || '',
-        'Destination School': s.destinationSchool || '',
-        'Email': s.user_email || '',
-        'Date Enrolled': s.createdAt ? new Date(s.createdAt).toLocaleDateString('en-PH') : '',
-      }));
-
-      const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [
-        { wch: 4 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 13 }, { wch: 14 },
-        { wch: 7 }, { wch: 13 }, { wch: 13 }, { wch: 12 }, { wch: 16 }, { wch: 14 },
-        { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 14 },
-        { wch: 12 }, { wch: 30 }, { wch: 22 }, { wch: 26 }, { wch: 13 },
-      ];
-
-      const wb = XLSX.utils.book_new();
-      const sheetName = `${viewMode === 'archived' ? 'Archived' : 'Students'} ${yearFilter || activeYear || 'All'}`.replace(/[:\\/?*[\]]/g, '').slice(0, 31) || 'Students';
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
-
+      const rows = buildExportRows();
       const parts = [viewMode === 'archived' ? 'EMC_Archived_Students' : 'EMC_Students'];
       if (yearFilter === 'all') {
         parts.push('AllYears');
@@ -252,21 +243,31 @@ export function StudentsTab() {
       } else if (activeYear) {
         parts.push(activeYear.replace(/\s+/g, ''));
       }
-
       if (levelFilter) parts.push(levelFilter);
       if (gradeFilter) parts.push(gradeFilter.replace(/\s+/g, ''));
       if (programFilter) parts.push(programFilter.replace(/\s+/g, ''));
       if (sectionFilter) parts.push(sectionFilter.replace(/\s+/g, ''));
-
       if (lifeStatusFilter && lifeStatusFilter !== 'all') {
         const lsLabel = LIFE_STATUS_CFG[lifeStatusFilter]?.label || lifeStatusFilter;
         parts.push(lsLabel.replace(/\s+/g, ''));
       }
-
       parts.push(new Date().toISOString().slice(0, 10));
       const filename = `${parts.join('_')}.xlsx`;
 
-      XLSX.writeFile(wb, filename);
+      await exportStyledExcelReport({
+        filename,
+        title: viewMode === 'archived' ? 'Archived Students Report' : 'Students Masterlist Report',
+        sheetName: `${viewMode === 'archived' ? 'Archived' : 'Students'} ${yearFilter || activeYear || 'All'}`,
+        metadata: [
+          { label: 'View', value: viewMode === 'archived' ? 'Archived' : 'Active Students' },
+          { label: 'School Year', value: yearFilter === 'all' ? 'All Years' : (yearFilter || activeYear || 'Current') },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: gradeFilter || 'All Grades' },
+          { label: 'Section', value: sectionFilter || 'All Sections' },
+        ],
+        rows,
+        colWidths: [5, 16, 16, 16, 13, 15, 8, 13, 13, 12, 16, 15, 14, 12, 12, 13, 14, 13, 28, 22, 26, 14],
+      });
       toast.success(`Exported ${students.length} student${students.length !== 1 ? 's' : ''} to ${filename}`);
     } catch (err) {
       toast.error('Export failed: ' + err.message);
@@ -508,16 +509,16 @@ export function StudentsTab() {
               <RefreshCw size={14} />
             </button>
 
-            {/* Export */}
+            {/* Report Preview / Print / Export */}
             <button
               type="button"
-              onClick={exportToExcel}
+              onClick={() => setPreviewOpen(true)}
               disabled={exporting || students.length === 0}
-              title="Export to Excel"
+              title="Preview, Print, or Export to Excel"
               className="inline-flex items-center gap-1.5 px-3 py-2 border border-green-200 bg-green-50 text-green-700 rounded-lg text-xs sm:text-sm font-medium hover:bg-green-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
             >
               <Download size={14} />
-              {exporting ? 'Exporting...' : 'Excel'}
+              {exporting ? 'Exporting...' : 'Report'}
             </button>
 
             {/* Clear filters button if any filter is active */}
@@ -703,6 +704,24 @@ export function StudentsTab() {
           onSuccess={() => { setEditingIdStudent(null); fetchStudents(); }}
         />
       )}
+
+      <ReportPreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title={viewMode === 'archived' ? 'Archived Students Report' : 'Students Masterlist Report'}
+        subtitle="Preview, print, or download the filtered students masterlist"
+        metadata={[
+          { label: 'View', value: viewMode === 'archived' ? 'Archived' : 'Active Students' },
+          { label: 'School Year', value: yearFilter === 'all' ? 'All Years' : (yearFilter || activeYear || 'Current') },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: gradeFilter || 'All Grades' },
+          { label: 'Section', value: sectionFilter || 'All Sections' },
+        ]}
+        rows={previewOpen ? buildExportRows() : []}
+        onDownload={exportToExcel}
+        downloadLabel="Download Excel"
+        downloading={exporting}
+      />
     </div>
   );
 }

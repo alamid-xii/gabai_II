@@ -449,6 +449,17 @@ export const EnrollmentRecord = sequelize.define("EnrollmentRecord", {
     type: DataTypes.STRING(200),
     allowNull: true,
     comment: 'For transferred_out: name of school the student transferred to'
+  },
+  // ── SHS Graduation / Special Order (SO) ─────────────────────────────────────
+  soNumber: {
+    type: DataTypes.STRING(100),
+    allowNull: true,
+    comment: 'DepEd Special Order (SO) number issued for Grade 12 graduation'
+  },
+  graduationDate: {
+    type: DataTypes.DATEONLY,
+    allowNull: true,
+    comment: 'Official Senior High School graduation date'
   }
 }, {
   tableName: 'enrollment_records',

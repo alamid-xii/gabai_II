@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import {
@@ -7,6 +7,7 @@ import {
   Sparkles, Layers, ShieldCheck, ArrowRight, Info
 } from 'lucide-react';
 import { API } from '../../config/api';
+import { PdfPreviewModal } from '../../components/reports/PdfPreviewModal';
 
 const getToken = () => localStorage.getItem('token');
 
@@ -157,39 +158,18 @@ export function MySchedule() {
     fetchSchedule(id);
   };
 
-  const handleConfirmDownload = async () => {
-    try {
-      setDownloading(true);
-      const enrollId = selectedEnrollmentId || '';
-      const url = `${API}/student/my-schedule/pdf${enrollId ? `?enrollmentId=${enrollId}` : ''}`;
-      const res = await fetch(url, {
-        headers: {
-          'Authorization': `Bearer ${getToken()}`
-        }
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || err.message || 'Failed to download schedule PDF');
-      }
-      const blob = await res.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      const secCode = activeSection ? `${activeSection.yearLevel}_${activeSection.code}` : 'Schedule';
-      a.download = `Class_Schedule_Grade_${secCode}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(downloadUrl);
-      setShowDownloadModal(false);
-      toast.success('Schedule PDF downloaded successfully!');
-    } catch (err) {
-      console.error('Download schedule error:', err);
-      toast.error(err.message || 'Failed to download schedule');
-    } finally {
-      setDownloading(false);
+  const fetchStudentSchedulePdf = useCallback(async () => {
+    const enrollId = selectedEnrollmentId || '';
+    const url = `${API}/student/my-schedule/pdf${enrollId ? `?enrollmentId=${enrollId}` : ''}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${getToken()}` }
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || err.message || 'Failed to load schedule PDF');
     }
-  };
+    return await res.blob();
+  }, [selectedEnrollmentId]);
 
   // Active schedules to show: student's own schedules or preview
   const displaySchedules = useMemo(() => {
@@ -795,88 +775,15 @@ export function MySchedule() {
         )}
       </div>
 
-      {/* ── Download Confirmation Modal ───────────────────────────────── */}
-      {showDownloadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-2xl max-w-md w-full p-6 sm:p-7 space-y-5 animate-in zoom-in-95 duration-200 relative max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            {/* Top decorative accent */}
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-linear-to-r from-[#001840] via-[#102A71] to-[#F5C400]" />
-
-            {/* Icon & Title */}
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#EEF2FF] text-[#102A71] flex items-center justify-center shrink-0 shadow-inner">
-                <Download size={22} />
-              </div>
-              <div>
-                <h3 className="text-lg font-black text-[#001840] tracking-tight">
-                  Download Class Schedule?
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
-                  Save an official 1-page PDF copy of your weekly class timetable to your device.
-                </p>
-              </div>
-            </div>
-
-            {/* Summary details card */}
-            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 space-y-2 text-xs">
-              <div className="flex items-center justify-between py-1 border-b border-gray-200/60">
-                <span className="text-gray-500 font-medium">Student:</span>
-                <span className="font-bold text-[#001840]">
-                  {activeEnrollment?.firstName} {activeEnrollment?.familyName || activeEnrollment?.email || 'Student'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-1 border-b border-gray-200/60">
-                <span className="text-gray-500 font-medium">Assigned Section:</span>
-                <span className="font-bold text-[#001840]">
-                  {activeSection ? `Grade ${activeSection.yearLevel} - ${activeSection.code}` : (activeEnrollment?.gradeLevel || 'N/A')}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-1 border-b border-gray-200/60">
-                <span className="text-gray-500 font-medium">School Year:</span>
-                <span className="font-semibold text-gray-700">
-                  {activeSection?.schoolYear || activeEnrollment?.academicYear || '2026-2027'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-1">
-                <span className="text-gray-500 font-medium">File Format:</span>
-                <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-[11px]">
-                  Official 1-Page PDF
-                </span>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setShowDownloadModal(false)}
-                disabled={downloading}
-                className="flex-1 py-2.5 px-4 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDownload}
-                disabled={downloading}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-[#001840] hover:bg-[#102A71] text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {downloading ? (
-                  <>
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Downloading...</span>
-                  </>
-                ) : (
-                  <>
-                    <Download size={14} className="text-[#FFDC5F]" />
-                    <span>Download PDF</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Schedule PDF Preview & Print Modal ───────────────────────── */}
+      <PdfPreviewModal
+        open={showDownloadModal}
+        onClose={() => setShowDownloadModal(false)}
+        title="Official Class Schedule PDF"
+        subtitle={activeSection ? `Grade ${activeSection.yearLevel} - ${activeSection.code} • S.Y. ${activeSection.schoolYear || activeEnrollment?.academicYear || ''}` : 'Weekly Class Timetable'}
+        fetchPdfBlob={fetchStudentSchedulePdf}
+        filename={`Class_Schedule_Grade_${activeSection ? `${activeSection.yearLevel}_${activeSection.code}` : 'Schedule'}.pdf`}
+      />
     </div>
   );
 }

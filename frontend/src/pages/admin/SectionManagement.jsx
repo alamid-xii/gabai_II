@@ -12,6 +12,8 @@ import {
 import { API } from '../../config/api';
 import { confirmAction } from '../../utils/confirmAction';
 import { SectionFormModal, formatSectionGradeRange } from '../../components/sections/SectionFormModal';
+import { ReportPreviewModal } from '../../components/reports/ReportPreviewModal';
+import { exportStyledExcelReport } from '../../utils/excelReportBuilder';
 
 const tok = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' });
 
@@ -692,6 +694,7 @@ export function SectionManagement() {
   const [gradeFilter, setGradeFilter] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [formModal, setFormModal] = useState(null); // null | 'create' | section object
   const [studentsPanel, setStudentsPanel] = useState(null); // section object
@@ -844,6 +847,21 @@ export function SectionManagement() {
     });
   }, [statusFilter, activeSections, disabledSections, search, levelFilter, gradeFilter, programFilter, capacityFilter]);
 
+  const buildExportRows = () => filtered.map((s, i) => ({
+    '#': i + 1,
+    'Section': s.code || '',
+    'Education Level': s.course || '',
+    'Grade Level': `Grade ${s.yearLevel || ''}`,
+    'Program / Strand': s.strand || (s.course === 'JHS' ? 'Regular' : ''),
+    'Adviser': s.instructor || '',
+    'Room': s.room || '',
+    'Enrolled': s.currentEnrollment || 0,
+    'Capacity': s.capacity || 0,
+    'Status': (s.currentEnrollment || 0) >= (s.capacity || 0) ? 'Full' : 'Available',
+    'Semester': s.semester || '',
+    'School Year': s.schoolYear || '',
+  }));
+
   async function exportToExcel() {
     if (filtered.length === 0) {
       toast.error('No sections to export');
@@ -851,30 +869,7 @@ export function SectionManagement() {
     }
     setExporting(true);
     try {
-      const XLSX = await import('xlsx');
-      const rows = filtered.map((s, i) => ({
-        '#': i + 1,
-        'Section': s.code || '',
-        'Education Level': s.course || '',
-        'Grade Level': `Grade ${s.yearLevel || ''}`,
-        'Program / Strand': s.strand || (s.course === 'JHS' ? 'Regular' : ''),
-        'Adviser': s.instructor || '',
-        'Room': s.room || '',
-        'Enrolled': s.currentEnrollment || 0,
-        'Capacity': s.capacity || 0,
-        'Status': (s.currentEnrollment || 0) >= (s.capacity || 0) ? 'Full' : 'Available',
-        'Semester': s.semester || '',
-        'School Year': s.schoolYear || '',
-      }));
-
-      const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [
-        { wch: 4 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, { wch: 16 },
-        { wch: 20 }, { wch: 12 }, { wch: 10 }, { wch: 10 },
-        { wch: 12 }, { wch: 14 }, { wch: 12 }
-      ];
-
-      const wb = XLSX.utils.book_new();
+      const rows = buildExportRows();
       const parts = ['Sections_Report'];
       if (levelFilter) parts.push(levelFilter);
       if (gradeFilter) parts.push(gradeFilter.replace(/\s+/g, ''));
@@ -882,12 +877,22 @@ export function SectionManagement() {
       if (capacityFilter && capacityFilter !== 'all') {
         parts.push(capacityFilter === 'full' ? 'Full' : 'Available');
       }
-
       parts.push(new Date().toISOString().slice(0, 10));
       const filename = `${parts.join('_')}.xlsx`;
 
-      XLSX.utils.book_append_sheet(wb, ws, 'Sections');
-      XLSX.writeFile(wb, filename);
+      await exportStyledExcelReport({
+        filename,
+        title: 'Sections Management Report',
+        sheetName: 'Sections',
+        metadata: [
+          { label: 'Status', value: statusFilter === 'disabled' ? 'Disabled Sections' : 'Active Sections' },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: gradeFilter || 'All Grades' },
+          { label: 'Program / Strand', value: programFilter || 'All' },
+        ],
+        rows,
+        colWidths: [5, 16, 12, 12, 16, 22, 12, 10, 10, 12, 14, 13],
+      });
       toast.success(`Exported ${rows.length} sections to ${filename}`);
     } catch (err) {
       console.error('Export failed:', err);
@@ -1052,15 +1057,15 @@ export function SectionManagement() {
             <RefreshCw size={14} />
           </button>
 
-          {/* Excel export button */}
+          {/* Report Preview / Print / Export button */}
           <button
-            onClick={exportToExcel}
+            onClick={() => setPreviewOpen(true)}
             disabled={exporting || filtered.length === 0}
-            title="Export to Excel"
+            title="Preview, Print, or Export to Excel"
             className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 border border-green-200 bg-green-50 text-green-700 rounded-lg text-xs font-medium hover:bg-green-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
           >
             <Download size={13} />
-            {exporting ? 'Exporting...' : 'Excel'}
+            {exporting ? 'Exporting...' : 'Report'}
           </button>
 
           {/* Clear filters button if any filter is active */}
@@ -1213,6 +1218,23 @@ export function SectionManagement() {
           onChanged={loadSections}
         />
       )}
+
+      <ReportPreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Sections Management Report"
+        subtitle="Preview, print, or download the filtered sections list"
+        metadata={[
+          { label: 'Status', value: statusFilter === 'disabled' ? 'Disabled Sections' : 'Active Sections' },
+          { label: 'Level', value: levelFilter || 'All Levels' },
+          { label: 'Grade', value: gradeFilter || 'All Grades' },
+          { label: 'Program / Strand', value: programFilter || 'All' },
+        ]}
+        rows={previewOpen ? buildExportRows() : []}
+        onDownload={exportToExcel}
+        downloadLabel="Download Excel"
+        downloading={exporting}
+      />
     </div>
   );
 }

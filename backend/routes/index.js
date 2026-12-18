@@ -4,6 +4,16 @@ import { getSchoolProfile, updateSchoolProfile } from "../controllers/schoolProf
 import { getEnrollmentGuide, updateEnrollmentGuide } from "../controllers/enrollmentGuideController.js";
 import { getPublicStats } from "../controllers/publicStatsController.js";
 import { getSystemLogs, exportSystemLogsCSV } from "../controllers/systemLogController.js";
+import {
+  getBackupOverview,
+  downloadSqlBackup,
+  downloadFullBackup,
+  downloadSavedBackup,
+  deleteSavedBackup,
+  restoreDatabase,
+  restoreUpload,
+  createBackupLimiter,
+} from "../controllers/backupController.js";
 
 /*
     MIT License
@@ -39,7 +49,7 @@ import { createChatLimiter } from "../services/chatGuardrails.js";
 import { sendMessage, rateFeedback } from "../controllers/chatController.js";
 import { getAllBuildings, getBuildingById, createBuilding, updateBuilding, deleteBuilding, upload } from "../controllers/buildingController.js";
 import { requireAdmin, getDashboardStats, getAllFAQs, createFAQ, updateFAQ, deleteFAQ, getAllUsers, updateUser, deleteUser, resetUserPassword, toggleUserStatus } from "../controllers/adminController.js";
-import { requireStudent, requireRegistrar, requireAdminOrRegistrar, authenticateToken } from "../middleware/auth.js";
+import { requireStudent, requireRegistrar, requireAdminOrRegistrar, authenticateToken, optionalAuth } from "../middleware/auth.js";
 import { sanitizeBody, validateLogin, validateRegister, validateFAQ } from "../middleware/validate.js";
 import { getAllTeachers, createUser, assignTeacherToSection } from "../controllers/teacherController.js";
 import {
@@ -92,7 +102,7 @@ router.get("/dashboard", dashboardPage);
 
 // Chat API
 const chatLimiter = createChatLimiter();
-router.post("/api/chat/message", chatLimiter, sendMessage);
+router.post("/api/chat/message", chatLimiter, optionalAuth, sendMessage);
 router.post("/api/chat/feedback", chatLimiter, rateFeedback);
 
 // Public stats & settings API
@@ -197,5 +207,19 @@ router.delete("/api/academic/schedules/:id", authenticateToken, requireAdminOrRe
 // ── Student schedule ─────────────────────────────────────────────────────────
 router.get("/api/student/my-schedule", authenticateToken, requireStudent, getStudentSchedule);
 router.get("/api/student/my-schedule/pdf", authenticateToken, requireStudent, downloadStudentSchedulePDF);
+
+// ── Admin Database Backup & Restore ──────────────────────────────────────────
+const backupLimiter = createBackupLimiter();
+router.get("/api/admin/backups/summary", authenticateToken, requireAdmin, getBackupOverview);
+router.post("/api/admin/backups/sql", authenticateToken, requireAdmin, backupLimiter, downloadSqlBackup);
+router.post("/api/admin/backups/full", authenticateToken, requireAdmin, backupLimiter, downloadFullBackup);
+router.post("/api/admin/backups/:filename/download", authenticateToken, requireAdmin, backupLimiter, downloadSavedBackup);
+router.delete("/api/admin/backups/:filename", authenticateToken, requireAdmin, backupLimiter, deleteSavedBackup);
+router.post("/api/admin/backups/restore", authenticateToken, requireAdmin, backupLimiter, (req, res, next) => {
+  restoreUpload.single("backupFile")(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message || "Invalid backup file upload." });
+    next();
+  });
+}, restoreDatabase);
 
 export default router;

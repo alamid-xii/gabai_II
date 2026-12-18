@@ -183,6 +183,8 @@ async function addMissingColumns() {
       `ALTER TABLE enrollment_records ADD COLUMN lifeStatusDate TEXT`,
       `ALTER TABLE enrollment_records ADD COLUMN lifeStatusUpdatedBy INTEGER`,
       `ALTER TABLE enrollment_records ADD COLUMN destinationSchool VARCHAR(200)`,
+      `ALTER TABLE enrollment_records ADD COLUMN soNumber VARCHAR(100) NULL`,
+      `ALTER TABLE enrollment_records ADD COLUMN graduationDate DATE NULL`,
       `ALTER TABLE enrollment_records ADD COLUMN sscChoiceMade INTEGER DEFAULT 0`,
       `ALTER TABLE enrollment_subjects ADD COLUMN teacherId INTEGER`,
       `ALTER TABLE enrollment_subjects ADD COLUMN q1 DECIMAL(5,2)`,

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { usePortalSlot } from "../../hooks/usePortalSlot";
+import { ReportPreviewModal } from "../../components/reports/ReportPreviewModal";
 import {
   Activity,
   Search,
@@ -150,6 +151,8 @@ export function AdminSystemLogs() {
 
   // Export CSV Modal state
   const [showExportModal, setShowExportModal] = useState(false);
+  const [logReportPreview, setLogReportPreview] = useState(null); // { columns, rows }
+  const [loadingLogPreview, setLoadingLogPreview] = useState(false);
   const [exportPreset, setExportPreset] = useState("all");
   const [exportStartDate, setExportStartDate] = useState("");
   const [exportEndDate, setExportEndDate] = useState("");
@@ -289,6 +292,77 @@ export function AdminSystemLogs() {
     }
     return cells;
   }, [calendarMonth]);
+
+  function parseCsvText(csvText) {
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+    const text = String(csvText || "").replace(/^\uFEFF/, "");
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (ch === '"') inQuotes = false;
+        else field += ch;
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        row.push(field); field = "";
+      } else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(field); field = "";
+        if (row.some(cell => cell !== "")) rows.push(row);
+        row = [];
+      } else {
+        field += ch;
+      }
+    }
+    if (field !== "" || row.length > 0) {
+      row.push(field);
+      if (row.some(cell => cell !== "")) rows.push(row);
+    }
+    if (rows.length === 0) return { columns: [], data: [] };
+    const headers = rows[0];
+    const data = rows.slice(1).map((r) => {
+      const obj = {};
+      headers.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+      return obj;
+    });
+    return { columns: headers, data };
+  }
+
+  async function handlePreviewExportCSV() {
+    if (exportStartDate && exportEndDate && exportStartDate > exportEndDate) {
+      toast.error("Start Date cannot be later than End Date.");
+      return;
+    }
+    setLoadingLogPreview(true);
+    try {
+      const token = localStorage.getItem("token");
+      const params = new URLSearchParams();
+      if (exportIncludeTableFilters) {
+        if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
+        if (category !== "all") params.set("category", category);
+        if (role !== "all") params.set("role", role);
+        if (severity !== "all") params.set("severity", severity);
+      }
+      if (exportStartDate) params.set("startDate", exportStartDate);
+      if (exportEndDate) params.set("endDate", exportEndDate);
+
+      const res = await fetch(`${API}/admin/system-logs/export?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to load log preview");
+      const text = await res.text();
+      const { columns, data } = parseCsvText(text);
+      setLogReportPreview({ columns, rows: data });
+    } catch (err) {
+      toast.error(err.message || "Failed to load system logs preview");
+    } finally {
+      setLoadingLogPreview(false);
+    }
+  }
 
   async function handleConfirmExportCSV() {
     if (exportStartDate && exportEndDate && exportStartDate > exportEndDate) {
@@ -988,6 +1062,15 @@ export function AdminSystemLogs() {
               </button>
               <button
                 type="button"
+                onClick={handlePreviewExportCSV}
+                disabled={loadingLogPreview || exporting}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#001840]/20 bg-[#EEF2FF] text-[#001840] text-xs font-semibold hover:bg-[#001840]/10 transition-colors disabled:opacity-50"
+              >
+                <Eye size={14} />
+                {loadingLogPreview ? "Loading..." : "Preview & Print"}
+              </button>
+              <button
+                type="button"
                 onClick={handleConfirmExportCSV}
                 disabled={exporting}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#001840] text-white text-xs font-semibold hover:bg-[#102A71] transition-colors disabled:opacity-50"
@@ -999,6 +1082,23 @@ export function AdminSystemLogs() {
           </div>
         </div>
       )}
+
+      <ReportPreviewModal
+        open={Boolean(logReportPreview)}
+        onClose={() => setLogReportPreview(null)}
+        title="System Audit Logs Report"
+        subtitle="Preview, print, or download the exported system activity logs"
+        metadata={[
+          { label: "Start Date", value: exportStartDate || "Beginning" },
+          { label: "End Date", value: exportEndDate || "Present" },
+          { label: "Category", value: exportIncludeTableFilters && category !== "all" ? category : "All" },
+        ]}
+        columns={logReportPreview?.columns}
+        rows={logReportPreview?.rows || []}
+        onDownload={handleConfirmExportCSV}
+        downloadLabel="Download CSV"
+        downloading={exporting}
+      />
 
       {/* Log Inspection Modal */}
       {selectedLog && (

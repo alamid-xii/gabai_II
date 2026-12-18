@@ -1,7 +1,7 @@
 import { SchoolName } from "./SchoolName";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { Menu, X, ArrowRight, LogIn, LogOut, User, ChevronDown, BookOpen, ClipboardList, GraduationCap, LayoutDashboard, Calendar, Users, BarChart3, FileText, Archive, MessageSquare, Building2, Settings, Clock, Activity } from "lucide-react";
+import { Menu, X, ArrowRight, LogIn, LogOut, User, ChevronDown, BookOpen, ClipboardList, GraduationCap, LayoutDashboard, Calendar, Users, BarChart3, FileText, Archive, MessageSquare, Building2, Settings, Clock, Activity, Database } from "lucide-react";
 import { useAuth } from "../contexts/authState";
 
 const navLinks = [
@@ -114,6 +114,7 @@ function RegistrarNavbar({ activeTab, onTabChange }) {
     { id: "ssc", label: "SSC Admission", icon: Calendar },
     { id: "schedules", label: "Schedules", icon: Clock },
     { id: "sections", label: "Sections", icon: BookOpen },
+    { id: "graduation", label: "Graduation / SO", icon: GraduationCap },
   ];
 
   function handleLogout() {
@@ -201,7 +202,7 @@ function AdminNavbar({ activeTab, onTabChange }) {
         { id: "guide", label: "Enrollment Guide", icon: BookOpen },
         { id: "faqs", label: "Manage FAQs", icon: MessageSquare },
         { id: "logs", label: "System Logs", icon: Activity },
-        { id: "settings", label: "Settings", icon: Settings },
+        { id: "settings", label: "Backup & Restore", icon: Database },
       ]
     },
   ];

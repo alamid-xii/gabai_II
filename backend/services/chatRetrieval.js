@@ -48,9 +48,9 @@ export function scoreFAQ(message, faq) {
   if (!input.length) return 0;
   if (faq.topic === 'programs' && !/program|course|offered|offering|education|level|grade|jhs|shs|junior|senior|strand|track|meron|aral/i.test(normalized)) return 0;
   if (faq.topic === 'documents' && (!input.some(w => ['requirement', 'document', 'credential', 'f138', 'f137', 'birth', 'moral', 'transferee', 'returnee', 'continuing', 'new'].includes(w)) || /scholarship|tuition|payment|job|visa|college/i.test(normalized))) return 0;
-  const question = tokens(faq.question);
-  const keys = tokens([...keywordList(faq.keywords), faq.category || ''].join(' '));
-  const answer = tokens(faq.answer).slice(0, 120);
+  const question = tokens(normalizeSchoolQuery(faq.question));
+  const keys = tokens(normalizeSchoolQuery([...keywordList(faq.keywords), faq.category || ''].join(' ')));
+  const answer = tokens(normalizeSchoolQuery(faq.answer)).slice(0, 120);
   const qAndKeys = [...new Set([...question, ...keys])];
   const sumWeight = words => words.reduce((acc, w) => acc + tokenWeight(w), 0);
   const matchedQKeyWords = input.filter(w => tokenMatches(w, qAndKeys));
@@ -63,7 +63,8 @@ export function scoreFAQ(message, faq) {
   const qRatio = Math.min(1, sumWeight(matchedQuestionWords) / denom);
   const qPrecision = question.length ? matchedQuestionWords.length / question.length : 0;
   const aRatio = Math.min(1, sumWeight(matchedAnswerWords) / denom);
-  const raw = coverage * 0.65 + qRatio * 0.15 + qPrecision * 0.1 + aRatio * 0.1;
+  const adminBoost = faq.source !== 'portal' && matchedQKeyWords.length ? 0.08 : 0;
+  const raw = coverage * 0.65 + qRatio * 0.15 + qPrecision * 0.1 + aRatio * 0.1 + adminBoost;
   return Math.min(1, Math.round(raw * 1000) / 1000);
 }
 const list = value => {
@@ -105,8 +106,10 @@ export async function retrieve(message) {
   const rawMessage = String(message || '');
   message = normalizeSchoolQuery(rawMessage);
   let stored = [];
-  try { stored = await FAQ.findAll({ where: { isActive: true } }); }
-  catch { console.warn('Chat FAQ lookup unavailable; using portal references'); }
+  try {
+    const rows = await FAQ.findAll({ where: { isActive: true } });
+    stored = (rows || []).map(row => (row?.toJSON ? row.toJSON() : row));
+  } catch { console.warn('Chat FAQ lookup unavailable; using portal references'); }
   let guideFAQs = [];
   try {
     const document = await EnrollmentGuide.findByPk(1);
@@ -150,10 +153,13 @@ export async function retrieve(message) {
   ].map(faq => ({ ...faq, id: null, source: 'portal', profile: true })) : [];
   const isCampusFacilityQuery = /\b(library|gym|canteen|clinic|laboratory|lab|room|building|classroom|chapel|stage|court|audio|avr|schedule|iskedyul|subject|grade|enroll|enrollment|status|password|account|register)\b/i.test(rawMessage);
   const profileIntent = !isCampusFacilityQuery && !/\b(student|reference|lrn|id)\s+number\b/i.test(rawMessage) && (/\b(contact|email|telephone|phone|numero|cellphone|mobile|telepono|website|facebook|school name|school address|lokasyon|matatagpuan)\b/i.test(rawMessage) || (/\b(where|saan|san|nasaan|makikita)\b/i.test(rawMessage) && /\b(emc|school|paaralan|college|bayan)\b/i.test(rawMessage)) || /\bregistrar\b.*\b(hours|office|location|oras)\b/i.test(rawMessage));
-  // Official profile fields win over legacy FAQs for identity/contact questions.
-  const faqs = profileIntent && profileFAQs.length ? profileFAQs : [...profileFAQs, ...admissionFAQs, ...stored, ...guideFAQs, ...localFAQs];
+  // Authoritative SchoolProfile fields override legacy contact/location FAQs, while preserving all other Admin-managed FAQs.
+  const isLegacyProfileFaq = faq => /\b(contact|email|phone|telephone|address|located|location|registrar\s+hours)\b/i.test(`${faq.question || ''} ${faq.keywords || ''}`);
+  const faqs = profileIntent && profileFAQs.length
+    ? [...profileFAQs, ...stored.filter(faq => !isLegacyProfileFaq(faq))]
+    : [...stored, ...profileFAQs, ...admissionFAQs, ...guideFAQs, ...localFAQs];
   const topFAQs = faqs.map(faq => ({ faq, score: scoreFAQ(rawMessage, faq) }))
-    .filter(item => item.score >= 0.25)
+    .filter(item => item.score >= (item.faq.source !== 'portal' ? 0.2 : 0.25))
     .sort((a, b) => b.score - a.score || (a.faq.source === 'portal') - (b.faq.source === 'portal'))
     .slice(0, 8);
   const liveRecords = [];

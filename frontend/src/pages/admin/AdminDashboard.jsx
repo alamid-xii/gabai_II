@@ -10,7 +10,7 @@ import {
   Bell, Search, TrendingUp, AlertCircle, CheckCircle2, Clock, RefreshCw, Menu, X,
   Plus, Edit, Trash2, Eye, Building2, Home, Target, BookOpen,
   CheckCircle, XCircle, Download, Calendar, Filter, ChevronLeft, ChevronRight,
-  UserPlus, Archive, Activity
+  UserPlus, Archive, Activity, Database
 } from "lucide-react";
 import { MapContainer, TileLayer, Marker } from "react-leaflet";
 import L from "leaflet";
@@ -204,7 +204,7 @@ export function AdminDashboard({ initialTab = "dashboard" }) {
     { id: "admission", label: "Admission Settings", icon: ClipboardList },
     { id: "guide", label: "Enrollment Guide", icon: BookOpen },
     { id: "logs", label: "System Logs", icon: Activity },
-    { id: "settings", label: "Settings", icon: Settings },
+    { id: "settings", label: "Backup & Restore", icon: Database },
   ];
 
   // Wait for auth context to initialize before rendering

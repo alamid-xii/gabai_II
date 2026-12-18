@@ -163,6 +163,7 @@ export default function App() {
           <Route path="/registrar/scheduling" element={<ProtectedRoute><RegistrarDashboard initialTab="ssc" /></ProtectedRoute>} />
           <Route path="/registrar/schedules" element={<ProtectedRoute><RegistrarDashboard initialTab="schedules" /></ProtectedRoute>} />
           <Route path="/registrar/sections" element={<ProtectedRoute><RegistrarDashboard initialTab="sections" /></ProtectedRoute>} />
+          <Route path="/registrar/graduation" element={<ProtectedRoute><RegistrarDashboard initialTab="graduation" /></ProtectedRoute>} />
           <Route
             path="/registrar/enrollment/:id"
             element={

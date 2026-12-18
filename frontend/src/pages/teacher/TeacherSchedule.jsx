@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router";
 import {
   Calendar,
@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { Navbar } from "../../components/Navbar";
 import { useAuth } from "../../contexts/authState";
 import { API } from "../../config/api";
+import { PdfPreviewModal } from "../../components/reports/PdfPreviewModal";
 
 const tok = () => ({
   Authorization: `Bearer ${localStorage.getItem("token")}`,
@@ -179,40 +180,18 @@ export function TeacherSchedule() {
     };
   }, [displaySchedules]);
 
-  // Handle PDF Download
-  const handleDownloadPDF = async () => {
-    try {
-      setDownloading(true);
-      const url = sectionFilter && sectionFilter !== "all"
-        ? `${API}/teacher/my-schedule/pdf?sectionId=${sectionFilter}`
-        : `${API}/teacher/my-schedule/pdf`;
+  // Fetch Teacher Schedule PDF blob for Preview & Print
+  const fetchTeacherSchedulePdf = useCallback(async () => {
+    const url = sectionFilter && sectionFilter !== "all"
+      ? `${API}/teacher/my-schedule/pdf?sectionId=${sectionFilter}`
+      : `${API}/teacher/my-schedule/pdf`;
 
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
-      });
-
-      if (!res.ok) throw new Error("Failed to generate PDF");
-
-      const blob = await res.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = downloadUrl;
-      const safeName = (user?.name || "Teacher").replace(/[^a-zA-Z0-9_-]/g, "_");
-      a.download = `Faculty_Schedule_${safeName}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(downloadUrl);
-
-      toast.success("Schedule downloaded successfully!");
-      setShowDownloadModal(false);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to download schedule PDF");
-    } finally {
-      setDownloading(false);
-    }
-  };
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
+    });
+    if (!res.ok) throw new Error("Failed to generate schedule PDF");
+    return await res.blob();
+  }, [sectionFilter]);
 
   if (authLoading || !isLoggedIn || user?.role !== "teacher") {
     return (
@@ -772,68 +751,15 @@ export function TeacherSchedule() {
         </div>
       )}
 
-      {/* ── Download Schedule Modal ───────────────────────────────────────── */}
-      {showDownloadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-gray-100 overflow-hidden animate-in fade-in zoom-in-95 duration-150 p-6 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-[#EEF2FF] text-[#102A71] flex items-center justify-center mx-auto mb-4">
-              <Download size={26} />
-            </div>
-
-            <h3 className="text-lg font-black text-[#001840] tracking-tight">Download Teaching Schedule</h3>
-            <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
-              Download a 1-page printable PDF copy of your weekly teaching timetable, complete with classroom and section assignments.
-            </p>
-
-            <div className="my-5 p-3 rounded-xl bg-gray-50 border border-gray-100 text-left text-xs space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-gray-500 font-medium">Faculty:</span>
-                <span className="font-bold text-[#001840]">{user?.name || "Faculty Member"}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500 font-medium">Filter:</span>
-                <span className="font-bold text-[#001840]">
-                  {sectionFilter === "all" ? "All Sections" : `Section ${sectionFilter}`}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500 font-medium">Total Classes:</span>
-                <span className="font-bold text-[#001840]">{displaySchedules.length} blocks</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setShowDownloadModal(false)}
-                disabled={downloading}
-                className="flex-1 py-2.5 px-4 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-bold transition-all cursor-pointer disabled:opacity-60"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadPDF}
-                disabled={downloading}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-[#001840] hover:bg-[#102A71] text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {downloading ? (
-                  <>
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Downloading...</span>
-                  </>
-                ) : (
-                  <>
-                    <Download size={14} className="text-[#FFDC5F]" />
-                    <span>Download PDF</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Schedule PDF Preview & Print Modal ───────────────────────── */}
+      <PdfPreviewModal
+        open={showDownloadModal}
+        onClose={() => setShowDownloadModal(false)}
+        title="Official Faculty Teaching Schedule PDF"
+        subtitle={`${user?.name || "Faculty Member"} • ${sectionFilter === "all" ? "All Sections" : `Section ${sectionFilter}`}`}
+        fetchPdfBlob={fetchTeacherSchedulePdf}
+        filename={`Faculty_Schedule_${(user?.name || "Teacher").replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`}
+      />
     </div>
   );
 }

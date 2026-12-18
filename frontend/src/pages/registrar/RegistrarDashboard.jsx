@@ -9,6 +9,7 @@ import { SectionsTab } from "./RegistrarSections";
 import { SSCBulkTab } from "./RegistrarScheduling";
 import { SchedulesTab } from "./RegistrarSchedules";
 import { StudentsTab } from "./RegistrarStudents";
+import { GraduationTab } from "./RegistrarGraduation";
 
 const TAB_LABELS = {
   overview: "Registrar Dashboard",
@@ -17,13 +18,14 @@ const TAB_LABELS = {
   ssc: "SSC Admission",
   schedules: "Schedules",
   sections: "Sections",
+  graduation: "Graduation / SO",
 };
 
 export function RegistrarDashboard({ initialTab = "overview" }) {
   const { user, isLoggedIn, loading: authLoading } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const tabFromPath = location.pathname.match(/^\/registrar\/(overview|enrollments|students|scheduling|schedules|sections)/)?.[1];
+  const tabFromPath = location.pathname.match(/^\/registrar\/(overview|enrollments|students|scheduling|schedules|sections|graduation)/)?.[1];
   const resolvedTab = tabFromPath === "scheduling" ? "ssc" : tabFromPath || initialTab;
   const activeTab = resolvedTab;
   const [refreshKey, setRefreshKey] = useState(0);
@@ -96,6 +98,7 @@ export function RegistrarDashboard({ initialTab = "overview" }) {
           {activeTab === "ssc" && <SSCBulkTab />}
           {activeTab === "schedules" && <SchedulesTab />}
           {activeTab === "sections" && <SectionsTab />}
+          {activeTab === "graduation" && <GraduationTab />}
         </main>
       </div>
     </div>
